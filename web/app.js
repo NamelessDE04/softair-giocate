@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.85';
+  var VERSIONE = '0.86';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2224,9 +2224,17 @@
     }
     function sceltaGioc(r, cb) {
       var usati = {}; (reg || []).forEach(function (x) { if (x.uid && x.id !== (r && r.id)) usati[x.uid] = sig(x.f, x.n); });
-      var opz = [['', '— nessuno —']].concat((utenti || []).map(function (u) { return [u.id, conNome(u) + (usati[u.id] ? '  (ha già ' + usati[u.id] + ')' : '')]; }));
-      var sel = select(opz, (r && r.uid) || ''); sel.className = 'bp-sel';
+      var osp = r && !r.uid && r.gioc;   // ospite: solo un nome, senza account
+      var opz = [['', '— nessuno —']].concat(osp ? [['__osp', 'Ospite: ' + r.gioc]] : []).concat((utenti || []).map(function (u) { return [u.id, conNome(u) + (usati[u.id] ? '  (ha già ' + usati[u.id] + ')' : '')]; })).concat([['__nuovo', '✎ Ospite: scrivi il nome…']]);
+      var sel = select(opz, (r && r.uid) || (osp ? '__osp' : '')); sel.className = 'bp-sel';
       sel.onchange = function () {
+        if (sel.value === '__osp') return;
+        if (sel.value === '__nuovo') {
+          var nm = prompt('Nome dell\'ospite (es. DEVIL·MARCO)', osp ? r.gioc : '');
+          if (!nm || !nm.trim()) { sel.value = (r && r.uid) || (osp ? '__osp' : ''); return; }
+          S.aggiornaBeacon(r.id, { uid: null, gioc: nm.trim().toUpperCase().slice(0, 24) }).then(function () { if (cb) cb(); }, errore);
+          return;
+        }
         var u = (utenti || []).filter(function (x) { return x.id === sel.value; })[0];
         if (u && usati[u.id] && !confirm(nomeG(u) + ' ha già ' + usati[u.id] + '. Spostarlo su ' + sig(r.f, r.n) + '?')) { sel.value = (r && r.uid) || ''; return; }
         var lavori = [S.aggiornaBeacon(r.id, { uid: u ? u.id : null, gioc: u ? nomeG(u) : null })];
