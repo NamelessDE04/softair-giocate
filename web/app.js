@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.98';
+  var VERSIONE = '0.99';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2025,14 +2025,16 @@
   }
   // ================= PROVA 3 T-BEAM (solo sviluppatore): una mappa con un punto, il tag che si muove secondo il segnale,
   // controlli che si spuntano da soli e tasti grossi per i comandi
+  var NOMI_TAG = {};   // 'blu5' -> callsign, dal registro dei beacon (per lo storico)
   function bancoStoria(prima, j) {
     var b = BANCO, s = b.storia, id = j.bandiera;
-    function d(t) { s.push({ t: Date.now(), testo: t }); if (s.length > 60) s.shift(); }
+    function d(t) { s.push({ t: Date.now(), testo: (/^Bandiera /.test(t) ? '' : id + ': ') + t }); if (s.length > 500) s.shift(); }
     var dentro = function (x) { var o = {}; ((x && x.tag) || []).forEach(function (t) { if (t.rssi >= x.soglia) o[t.f + ' #' + t.n] = 1; }); return o; };
     if (!prima) d('Bandiera ' + id + ' ricevuta' + (j.rssiLora != null ? ' (radio ' + j.rssiLora + ' dBm)' : ' (via USB)'));
     var a = dentro(prima), n = dentro(j);
-    Object.keys(n).forEach(function (k) { if (!a[k]) d('Tag ' + k + ' DENTRO l\'area'); });
-    Object.keys(a).forEach(function (k) { if (!n[k]) d('Tag ' + k + ' uscito'); });
+    var chi = function (k) { var nm = NOMI_TAG[k.replace(' #', '')]; return (nm ? nm + ' ' : '') + '(' + k + ')'; };
+    Object.keys(n).forEach(function (k) { if (!a[k]) d(chi(k) + ' DENTRO l\'area'); });
+    Object.keys(a).forEach(function (k) { if (!n[k]) d(chi(k) + ' uscito'); });
     if (j.contesa && !(prima && prima.contesa)) d('Area CONTESA: conquista ferma');
     if (j.conq && (!prima || prima.conq !== j.conq)) d('Conquista iniziata dai ' + j.conq);
     if (j.owner !== (prima ? prima.owner : null) && prima) d(j.owner ? 'AREA CONQUISTATA dai ' + j.owner : 'Area tornata neutra');
@@ -2814,6 +2816,46 @@
     var mapBox = el('div', 'all-mappa lab-mappa'); app.appendChild(mapBox);
     var azioni = el('div', 'riga2'); app.appendChild(azioni);
     var lista = el('div', 'lab-lista'); app.appendChild(lista);
+    // SALA HQ: cartina grande a sinistra, a destra storico eventi, chat e comandi (per il PC collegato all'HQ)
+    var salaTk = null;
+    k.appendChild(bottone(LS.sala ? '↩ Esci dalla Sala HQ' : '🖥 Sala HQ (cartina grande + storico + chat)', LS.sala ? '' : 'accent', function () { LS.sala = !LS.sala; salva(); sostituisci('lab', cid); }));
+    if (!TOOL) beaconUnaVolta().then(function (reg) { (reg || []).forEach(function (x) { if (x.f && x.n && x.gioc) NOMI_TAG[x.f + x.n] = String(x.gioc).split('·').pop(); }); });
+    if (LS.sala) {
+      document.body.classList.add('sala-hq');
+      tiles.hidden = true;
+      var griglia = el('div', 'sala-griglia'); app.insertBefore(griglia, mapBox);
+      var sx = el('div', 'sala-sx'), dx = el('div', 'sala-dx'); griglia.appendChild(sx); griglia.appendChild(dx);
+      sx.appendChild(mapBox);
+      var hS = el('div', 'sala-box'); hS.appendChild(el('h3', null, '🕑 Storico eventi')); var stL = el('div', 'sala-storico'); hS.appendChild(stL); dx.appendChild(hS);
+      var hC = el('div', 'sala-box'); hC.appendChild(el('h3', null, '📡 Chat')); var chL = el('div', 'sala-chat'); hC.appendChild(chL);
+      var chR = el('div', 'riga2'), chI = el('input'); chI.placeholder = 'Messaggio a tutti (globale)'; chI.maxLength = 120; chI.style.flex = '1';
+      function mandaChat() { var t = chI.value.trim(); if (!t) return; if (!b.via) { toast('Collega l\'HQ'); return; } bancoInvia('chat g - ' + t); chI.value = ''; }
+      chI.onkeydown = function (e) { if (e.key === 'Enter') mandaChat(); };
+      chR.appendChild(chI); chR.appendChild(bottone('Invia', 'piccolo', mandaChat)); hC.appendChild(chR); dx.appendChild(hC);
+      var hK = el('div', 'sala-box'); hK.appendChild(el('h3', null, '⚙ Partita e dispositivi')); hK.appendChild(azioni); hK.appendChild(lista); dx.appendChild(hK);
+      if (document.documentElement.requestFullscreen) k.appendChild(bottone('⛶ Schermo intero', 'piccolo', function () { document.documentElement.requestFullscreen().catch(function () {}); }));
+      var firmaS = '';
+      var ora2 = function (t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); };
+      var aggiornaSala = function () {
+        var f = BANCO.storia.length + '|' + CHAT.msg.length + '|' + (CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato);
+        if (f === firmaS) return; firmaS = f;
+        stL.innerHTML = '';
+        BANCO.storia.slice(-150).reverse().forEach(function (x) {
+          var r = el('div', 'sala-ev' + (/VITTORIA/.test(x.testo) ? ' forte' : /VALIGETTA|CHIAVE|OGGETTI|Obiettivo/i.test(x.testo) ? ' ogg' : ''));
+          r.appendChild(el('span', 'sala-t', ora2(x.t))); r.appendChild(el('span', null, x.testo)); stL.appendChild(r);
+        });
+        if (!BANCO.storia.length) stL.appendChild(el('p', 'hint', 'Ancora niente: gli eventi compaiono qui man mano.'));
+        chL.innerHTML = '';
+        CHAT.msg.slice(-60).reverse().forEach(function (m) {
+          var r = el('div', 'sala-ev' + (m.mio ? ' mio' : ''));
+          r.appendChild(el('span', 'sala-t', ora2(m.t)));
+          r.appendChild(el('b', 'fz-' + (m.f || 'n'), (m.nome || m.da || '?') + (m.tipo === 'fazione' ? ' [faz]' : m.tipo === 'diretto' ? ' [dir]' : '') + ': '));
+          r.appendChild(el('span', null, m.testo)); chL.appendChild(r);
+        });
+        if (!CHAT.msg.length) chL.appendChild(el('p', 'hint', 'Nessun messaggio.'));
+      };
+      aggiornaSala(); salaTk = setInterval(aggiornaSala, 1000);
+    }
     var v = null, tocca = null, colpi = [];
     function posDi(id) { var j = b.band[id]; if (j && j.gpsFisso && j.lat) return { lat: j.lat, lon: j.lon, gps: true }; var p = LS.pos[cid + '/' + id]; return p ? { lat: p.lat, lon: p.lon, gps: false } : null; }
     // base: la posizione messa a mano vince sul GPS (il GPS serve solo se non l'hai messa)
@@ -2964,7 +3006,7 @@
     b.cb = function () { if (prima) prima(); if (prossimo) return; prossimo = setTimeout(function () { prossimo = null; disegnaLista(); if (v) v.ridisegna(); }, 400); };
     var tk = setInterval(function () { disegnaLista(); if (v) v.ridisegna(); }, 3000);
     disegnaLista();
-    var ch = chiusura; chiusura = function () { clearInterval(tk); b.cb = prima; if (ch) ch(); };
+    var ch = chiusura; chiusura = function () { clearInterval(tk); if (salaTk) clearInterval(salaTk); document.body.classList.remove('sala-hq'); b.cb = prima; if (ch) ch(); };
   }
   function pagMortaioProva(id) {
     testata('Mortaio · BETA');
