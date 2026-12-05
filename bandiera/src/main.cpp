@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.1"
+#define VERSIONE "1.10.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -804,6 +804,22 @@ void aggiornaDisplay() {
     if (muto) { oled.setCursor(128 - 24, 56); oled.print("MUTO"); }
     oled.display(); return;
   }
+  if (ospedale && nRig && !pausa && !vittF) {
+    // OSPEDALE: tutti quelli che si stanno rigenerando su una schermata (2 colonne x 4 righe), sopra lo stato della bandiera
+    String t = String(owner == 1 ? "BLU" : owner == 2 ? "ROSSA" : "NEUTRA") + "  B" + String(blu) + " R" + String(rossi) + (contesa ? " CONT" : progF && prog > 0 ? " ATTACCO" : "");
+    centrato(t, 0, 1); oled.drawLine(0, 9, 127, 9, SSD1306_WHITE);
+    for (int i = 0; i < nRig && i < 8; i++) {
+      String nm = nomeTag(rig[i].f, rig[i].n).substring(0, 6), tt;
+      if (rig[i].fatto) tt = "VAI"; else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; tt = String(r); }
+      int x = (i % 2) * 64, y = 12 + (i / 2) * 11;
+      if (rig[i].fatto && (ora / 300) % 2) { oled.fillRect(x, y - 1, 63, 10, SSD1306_WHITE); oled.setTextColor(SSD1306_BLACK); }
+      oled.setCursor(x + 1, y); oled.print(nm); oled.setCursor(x + 62 - tt.length() * 6, y); oled.print(tt);
+      oled.setTextColor(SSD1306_WHITE);
+    }
+    if (nRig > 8) { oled.setCursor(90, 56); oled.print("+" + String(nRig - 8)); }
+    int xb = iconaBatt(0, 56); oled.setCursor(xb + 6, 56); oled.print("OSPEDALE");
+    oled.display(); return;
+  }
   uint16_t chiV = 0; int dV = piuVicina(chiV); bool vicina = dV >= 0 && dV < DIST_MIN;
   if (ora < posFino && !blu && !rossi && !progF && !contesa) {
     // POSIZIONE: UTM grande (come la legge il Garmin), sotto i gradi o l'avviso di distanza
@@ -845,13 +861,6 @@ void aggiornaDisplay() {
   portEXIT_CRITICAL(&muxTag);
   if (mq.length() && (ora / 3000) % 2) n1 = "Colpiti:" + mq;
   if (vicina && (ora / 2000) % 2) n1 = "TROPPO VICINA " + String(dV) + "m!";
-  if (ospedale && nRig && (!n1.length() || (ora / 2500) % 2)) {
-    int i = (ora / 2000) % nRig;   // uno alla volta, a giro: "FISHER 30s" / "MARCO VAI!"
-    String t = nomeTag(rig[i].f, rig[i].n) + " ";
-    if (rig[i].fatto) t += "VAI!"; else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; t += String(r) + "s"; }
-    if (nRig > 1) t += " (" + String(nRig) + ")";
-    n1 = t;
-  }
   centrato(n1, 47, 1);
   if (statoLoRa) { oled.setCursor(0, 56); oled.print(diagnosi); }
   else {
