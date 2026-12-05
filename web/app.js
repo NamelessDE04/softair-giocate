@@ -2055,7 +2055,7 @@
     var reg = null, faz = (function () { try { return localStorage.getItem('bp-faz') || 'blu'; } catch (e) { return 'blu'; } })();
     var fase = 'pronto', target = null, tag = null, esito = null, attesa = null, scelto = null, controllo = null, timer = null;
     var modo = 'uno', L = null, Bt = null, utenti = null, report = [], stopU = null, Rp = null, Rt = null;
-    function ritiroDa() { var v = 0; try { v = +localStorage.getItem('ritiro-da') || 0; } catch (e) {} if (!v) { v = Date.now() - 12 * 3600e3; try { localStorage.setItem('ritiro-da', String(v)); } catch (e) {} } return v; }
+    function ritiroDa() { var v = 0; try { v = +localStorage.getItem('ritiro-da') || 0; } catch (e) {} if (!v) { v = Date.now(); try { localStorage.setItem('ritiro-da', String(v)); } catch (e) {} } return v; }
     function ritiroGiro() {
       if (modo !== 'ritiro' || !b.via) return;
       Rt = Rt || {}; Rt.ascolto = true; Rt.v = I.viciniT || 0; Rt.t = Date.now(); bancoInvia('elenco');
@@ -2513,7 +2513,7 @@
         var resi = base2.filter(reso), fuori = base2.filter(function (x) { return !reso(x); });
         card = grosso('', 'Restituzione', 'Appoggia ogni tag riconsegnato sulla T-Beam (o mettili in una scatola lì accanto): si segna da solo.');
         card.appendChild(el('div', 'bp-esito ' + (fuori.length ? 'warn' : 'ok'), fuori.length ? 'Riconsegnati ' + resi.length + ' su ' + base2.length + ' · mancano ' + fuori.length : 'Tutti riconsegnati (' + base2.length + ')'));
-        card.appendChild(el('p', 'hint', (Rt && Rt.ascolto ? '📡 Ascolto in corso…' : '📡 In attesa del prossimo ascolto') + ' · raccolta iniziata ' + new Date(da).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' })));
+        card.appendChild(el('p', 'hint', (Rt && Rt.ascolto ? '📡 Ascolto in corso…' : '📡 In attesa del prossimo ascolto') + ' · raccolta iniziata ' + new Date(da).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
         var riga2 = function (x, ok) {
           var row = el('div', 'bp-ass ' + x.f); row.appendChild(el('b', null, sig(x.f, x.n)));
           row.appendChild(el('span', null, (x.gioc || '—') + (ok ? ' · reso ' + new Date(x.reso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + (x.resoMano ? ' (a mano)' : '') : '')));
