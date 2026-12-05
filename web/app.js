@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.99';
+  var VERSIONE = '1.00';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2990,7 +2990,7 @@
         var x = b.basi[id], p = posBase(id); if (!p) return;
         out.push({ tipo: 'area', lat: p.lat, lon: p.lon, r: 8, colore: COLORI[x.f] || '#9a9a8a', sim: '⛺', nome: 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + (p.gps ? '' : ' (a mano)'), sotto: x.vitt ? 'VITTORIA' : 'rigenerati ' + x.rinati + (x.ogg.length ? ' · ' + x.ogg.join('+') : '') });
       });
-      Object.keys(b.pat || {}).forEach(function (id, i) { var p = b.pat[id]; if (p.fix && p.lat) out.push({ tipo: 'pallino', lat: p.lat, lon: p.lon, colore: COLORI.blu, nome: 'P' + (i + 1) }); });
+      Object.keys(b.pat || {}).forEach(function (id, i) { var p = b.pat[id], l = CHAT.lora[id] || {}; if (p.fix && p.lat) out.push({ tipo: 'pallino', lat: p.lat, lon: p.lon, colore: COLORI[l.f] || '#c9a227', nome: (l.nome || 'P' + (i + 1)) + (now - (p._t || now) > 120000 ? ' (vecchia)' : '') }); });
       Object.keys(b.oggetti || {}).forEach(function (k) { var o = b.oggetti[k]; if (o.lat && o.stato !== 'lasciata') out.push({ tipo: 'area', lat: o.lat, lon: o.lon, r: 6, colore: COLORI[o.f] || '#c9a227', sim: '🧳', nome: k, sotto: o.stato + ' · ' + Math.round((now - o.t) / 60000) + ' min fa' }); });
       colpi.filter(function (c) { return now - c.t < 120000; }).forEach(function (c) { out.push({ tipo: 'area', lat: c.lat, lon: c.lon, r: ES_R.letale, colore: '#ff5a1f', sim: '✹', nome: 'colpo' }); });
       return out;
