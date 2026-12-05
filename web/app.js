@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.95';
+  var VERSIONE = '0.96';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -438,6 +438,8 @@
       ['partita 1', 'partita DUE BANDIERE: l\'HQ dichiara vincitore chi le tiene tutte (sirena su tutte le bandiere)'],
       ['partita 2', 'partita VALIGIA E CHIAVE: chi porta all\'HQ valigetta + chiave prende l\'obiettivo (per sempre); vince se tiene anche tutte le bandiere'],
       ['partita reset', 'nuova manche: toglie la vittoria'],
+      ['cmd tutte ospedale 1', 'le bandiere fanno anche da OSPEDALE: chi tocca la bandiera della sua fazione si rigenera dopo l\'attesa ("cmd tutte attesa 60", "cmd tutte rigsoglia -55")'],
+      ['attesa 60', 'rigenerazione all\'HQ (dopo la consegna degli oggetti): secondi di attesa; "rigsoglia -60" = quanto vicino'],
       ['cmd tutte pausa 1', 'bandiere IN PAUSA: non contano e non suonano (per spostarle); "cmd tutte pausa 0" = VIA!'],
       ['partita 0', 'nessuna partita (solo prova)'],
       ['consegna -70', 'quanto vicino all\'HQ va portato un oggetto per contare (dBm, -70 ≈ 2-3 m)'],
@@ -1496,6 +1498,11 @@
       try {
         var j = JSON.parse(s); j._t = Date.now();
         if (j.vittoria !== undefined && j.partita) { BANCO.vittoria = j.vittoria; BANCO.storia.push({ t: Date.now(), testo: 'VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') }); toast('🏆 VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') + '!'); try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch (e) {} }
+        else if (j.oggetto) {
+          BANCO.oggetti = BANCO.oggetti || {}; BANCO.oggetti[j.oggetto] = { stato: j.stato, lora: j.lora, f: j.f, lat: j.lat, lon: j.lon, t: Date.now() };
+          var tx = j.oggetto + ' ' + j.stato + ' vicino al LoRa ' + j.lora + (j.f ? ' (' + (j.f === 'blu' ? 'BLU' : 'ROSSI') + ')' : '');
+          BANCO.storia.push({ t: Date.now(), testo: tx }); toast('🧳 ' + tx);
+        }
         else if (j.consegna) { BANCO.consegna = j.consegna; var cc = j.consegna; if (cc.valigetta || cc.chiave) toast('🧳 All\'HQ: ' + [cc.valigetta ? 'VALIGETTA' : '', cc.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') + (cc.da ? ' (portata dai ' + (cc.da === 'blu' ? 'BLU' : 'ROSSI') + ')' : '')); }
         else if (j.missione !== undefined && !j.hq) { BANCO.missione = j.missione; if (j.missione) toast('🧳 Obiettivo OGGETTI ai ' + (j.missione === 'blu' ? 'BLU' : 'ROSSI') + ': ora devono tenere tutte le bandiere'); }
         else if (j.partitaHq !== undefined) { BANCO.partita = j.partitaHq; if (!j.partitaHq) BANCO.vittoria = null; }
@@ -2830,6 +2837,8 @@
       var r0 = el('div', 'riga2');
       r0.appendChild(bottone('⏸ Pausa (trasporto)', 'piccolo', function () { bancoInvia('cmd tutte pausa 1'); toast('Bandiere in pausa: non contano e non suonano'); }));
       r0.appendChild(bottone('▶ VIA!', 'accent piccolo', function () { bancoInvia('cmd tutte pausa 0'); toast('VIA! Le bandiere contano'); }));
+      r0.appendChild(bottone('🏥 Ospedale su tutte', 'piccolo', function () { bancoInvia('cmd tutte ospedale 1'); toast('Le bandiere fanno anche da ospedale (rigenerazione per chi le tiene)'); }));
+      r0.appendChild(bottone('Ospedale spento', 'piccolo', function () { bancoInvia('cmd tutte ospedale 0'); }));
       r.appendChild(r0);
       r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { aHq('partita 1'); b.partita = 1; b.vittoria = null; toast('Due bandiere: NEUTRE e in pausa. Piazzale, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { aHq('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Valigia e chiave: bandiere in pausa. Dai il colore alle bandiere, poi ▶ VIA!'); disegnaLista(); }));
@@ -2884,6 +2893,7 @@
         r2.appendChild(bottone('📍 Mettila qui', 'piccolo', function () { scegli('Tocca dove si trova la bandiera ' + id, function (pt) { LS.pos[cid + '/' + id] = { lat: pt.lat, lon: pt.lon }; salva(); if (v) v.ridisegna(); disegnaLista(); }); }));
         r2.appendChild(bottone('🔊 Prova', 'piccolo', function () { bancoInvia('cmd ' + id + ' test'); toast('Comando mandato: la bandiera lampeggia e suona'); }));
         r2.appendChild(bottone('Coordinate 20 min', 'piccolo', function () { bancoInvia('cmd ' + id + ' posizione 20'); toast('Sul display della bandiera per 20 minuti'); }));
+        r2.appendChild(bottone(j.ospedale ? '🏥 Ospedale: SÌ' : '🏥 Ospedale: no', 'piccolo' + (j.ospedale ? ' accent' : ''), function () { bancoInvia('cmd ' + id + ' ospedale ' + (j.ospedale ? 0 : 1)); toast(id + (j.ospedale ? ': ospedale spento' : ': fa anche da ospedale')); }));
         r2.appendChild(bottone('Fai BLU', 'piccolo', function () { bancoInvia('cmd ' + id + ' fazione 1'); toast(id + ' ora è BLU'); }));
         r2.appendChild(bottone('Fai ROSSA', 'piccolo', function () { bancoInvia('cmd ' + id + ' fazione 2'); toast(id + ' ora è ROSSA'); }));
         r2.appendChild(bottone('Neutra', 'piccolo', function () { bancoInvia('cmd ' + id + ' reset'); toast(id + ' ora è NEUTRA'); }));
@@ -2903,7 +2913,7 @@
       Object.keys(b.band).sort().forEach(function (id) {
         var j = b.band[id], p = posDi(id); if (!p) return;
         out.push({ tipo: 'area', lat: p.lat, lon: p.lon, r: ES_R.letale, colore: j.owner ? COLORI[j.owner] : '#9a9a8a', pct: j.conq && j.pct ? j.pct : 0, colConq: COLORI[j.conq] || '#fff', contesa: !!j.contesa,
-          sim: '⚑', nome: id + (p.gps ? '' : ' (a mano)'), sotto: now - j._t > 60000 ? 'nessun segnale' : j.pausa ? 'IN PAUSA' : 'B' + (j.blu || 0) + ' · R' + (j.rossi || 0) });
+          sim: '⚑', nome: id + (p.gps ? '' : ' (a mano)'), sotto: now - j._t > 60000 ? 'nessun segnale' : j.pausa ? 'IN PAUSA' : 'B' + (j.blu || 0) + ' · R' + (j.rossi || 0) + (j.ospedale ? ' · 🏥' : '') });
       });
       if (b.hq && b.hq.lat) out.push({ tipo: 'area', lat: b.hq.lat, lon: b.hq.lon, r: 12, colore: '#c9a227', sim: 'HQ', nome: 'HQ' });
       Object.keys(b.basi || {}).forEach(function (id) {
@@ -2911,6 +2921,7 @@
         out.push({ tipo: 'area', lat: p.lat, lon: p.lon, r: 8, colore: COLORI[x.f] || '#9a9a8a', sim: '⛺', nome: 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + (p.gps ? '' : ' (a mano)'), sotto: x.vitt ? 'VITTORIA' : 'rigenerati ' + x.rinati + (x.ogg.length ? ' · ' + x.ogg.join('+') : '') });
       });
       Object.keys(b.pat || {}).forEach(function (id, i) { var p = b.pat[id]; if (p.fix && p.lat) out.push({ tipo: 'pallino', lat: p.lat, lon: p.lon, colore: COLORI.blu, nome: 'P' + (i + 1) }); });
+      Object.keys(b.oggetti || {}).forEach(function (k) { var o = b.oggetti[k]; if (o.lat && o.stato !== 'lasciata') out.push({ tipo: 'area', lat: o.lat, lon: o.lon, r: 6, colore: COLORI[o.f] || '#c9a227', sim: '🧳', nome: k, sotto: o.stato + ' · ' + Math.round((now - o.t) / 60000) + ' min fa' }); });
       colpi.filter(function (c) { return now - c.t < 120000; }).forEach(function (c) { out.push({ tipo: 'area', lat: c.lat, lon: c.lon, r: ES_R.letale, colore: '#ff5a1f', sim: '✹', nome: 'colpo' }); });
       return out;
     }

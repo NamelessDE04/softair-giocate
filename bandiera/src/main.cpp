@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.9.3"
+#define VERSIONE "1.10.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -303,6 +303,7 @@ int trasmetti(const uint8_t *p, size_t n) {
 // T_ANN: 3-4 id · 5 progressivo · 6 ripetizioni rimaste · 7 fazione · 8 batteria · 9.. nome   (ogni LoRa "chat" si annuncia ogni minuto)
 #define T_MSG 4
 #define T_ANN 5
+#define T_OGG 6   // un LoRa caposquadra ha vicino un oggetto (valigetta/chiave): preso, in movimento, lasciato
 #define CHAT_TTL 2
 #define CHAT_MAX 160   // byte di nome + testo in un pacchetto
 struct ChatVisto { uint16_t da; uint8_t tipo, seq; };
@@ -461,6 +462,11 @@ struct Rig { uint8_t f; uint16_t n; uint32_t da, ultimo; bool fatto; };
 Rig rig[24]; int nRig = 0; uint16_t rinati = 0;
 bool oggQui[4] = { false, false, false, false }; uint32_t puzzleDa = 0; bool vittoria = false;
 const char *NOME_OGG[] = { "", "VALIGETTA", "CHIAVE", "VIP" };
+// OSPEDALE: la bandiera fa anche da punto di rigenerazione per la fazione che la tiene.
+// Il colpito tocca la scatola (segnale fortissimo, "rigsoglia", di default -55 dBm = circa 1 m) e aspetta "attesa" secondi:
+// intanto non conta per la conquista; alla fine bip lungo e VAI!. "ospedale 1|0" anche dall'HQ o da un LoRa caposquadra.
+bool ospedale = false; int sogliaRig = -55;
+bool inRig(uint8_t f, uint16_t n) { for (int i = 0; i < nRig; i++) if (rig[i].f == f && rig[i].n == n && !rig[i].fatto) return true; return false; }
 bool pausa = false;   // in pausa (trasporto, tra una manche e l'altra): non conta, non conquista, non suona. "pausa 1|0", dall'HQ "VIA!"
 uint8_t vittF = 0;   // partita finita: l'HQ manda "vittoria 1|2" a tutte le bandiere (sirena + scritta), "vittoria 0" o "reset" la toglie
 
@@ -502,7 +508,7 @@ void conta() {
   for (int i = 0; i < nTag; i++) {
     Tag &t = tags[i];
     if (ora - t.visto > 5 * validoMs) { tags[i] = tags[nTag - 1]; nTag--; i--; continue; }
-    if (ora - t.visto < validoMs && t.rssi >= soglia && !morto(t.major, t.minor)) { if (t.major == 1) b++; else if (t.major == 2) r++; }
+    if (ora - t.visto < validoMs && t.rssi >= soglia && !morto(t.major, t.minor) && !(ospedale && inRig(t.major, t.minor))) { if (t.major == 1) b++; else if (t.major == 2) r++; }
   }
   portEXIT_CRITICAL(&muxTag);
   blu = b; rossi = r;
@@ -558,6 +564,23 @@ void passoBase() {
     else puzzleDa = 0;
   }
   owner = base; progF = 0; prog = 0; contesa = false;
+}
+void passoOspedale() {
+  uint32_t ora = millis();
+  if (!ospedale || !owner) { nRig = 0; return; }
+  struct V { uint8_t f; uint16_t n; } dentro[MAX_TAG]; int nd = 0;
+  portENTER_CRITICAL(&muxTag);
+  for (int i = 0; i < nTag; i++) { Tag &t = tags[i]; if (ora - t.visto < validoMs && t.rssi >= sogliaRig && t.major == owner && nd < MAX_TAG) dentro[nd++] = { t.major, t.minor }; }
+  portEXIT_CRITICAL(&muxTag);
+  for (int k = 0; k < nd; k++) {
+    int i = 0; for (; i < nRig; i++) if (rig[i].f == dentro[k].f && rig[i].n == dentro[k].n) break;
+    if (i == nRig) { if (nRig >= 24) continue; rig[nRig++] = { dentro[k].f, dentro[k].n, ora, ora, false }; urgente = true; }
+    else rig[i].ultimo = ora;
+  }
+  for (int i = 0; i < nRig; i++) {
+    if (rig[i].f != owner || ora - rig[i].ultimo > 4000) { rig[i] = rig[nRig - 1]; nRig--; i--; continue; }
+    if (!rig[i].fatto && ora - rig[i].da >= (uint32_t)attesaRig * 1000UL) { rig[i].fatto = true; rinati++; bipLungoFino = ora + 1200; urgente = true; Serial.printf("RIGENERATO %c%u\n", rig[i].f == 1 ? 'B' : 'R', rig[i].n); }
+  }
 }
 int puzzlePct() { return vittoria ? 100 : puzzleDa ? constrain((int)((millis() - puzzleDa) / 10 / max(1, puzzleS)), 0, 99) : 0; }
 int inAttesa() { int k = 0; for (int i = 0; i < nRig; i++) if (!rig[i].fatto) k++; return k; }
@@ -647,7 +670,7 @@ void suona() {
 String jsonStato() {
   String s = "{\"bandiera\":\"" + idTesto(mioId) + "\",\"seq\":" + String(seq) + ",\"blu\":" + String(blu) + ",\"rossi\":" + String(rossi) +
              ",\"owner\":" + jsonFaz(owner) + ",\"conq\":" + jsonFaz(progF) + ",\"pct\":" + String((int)(100 * prog / tempoConq)) +
-             ",\"contesa\":" + (contesa ? "true" : "false") + ",\"pausa\":" + (pausa ? "true" : "false") + ",\"soglia\":" + String(soglia) + ",\"tempo\":" + String(tempoConq) +
+             ",\"contesa\":" + (contesa ? "true" : "false") + ",\"pausa\":" + (pausa ? "true" : "false") + ",\"ospedale\":" + (ospedale ? "true" : "false") + ",\"rinati\":" + String(rinati) + ",\"soglia\":" + String(soglia) + ",\"tempo\":" + String(tempoConq) +
              ",\"batt\":" + String(batteria()) + ",\"gps\":" + (gps.location.isValid() ? "true" : "false") + ",\"gpsFisso\":" + (posFissa() ? "true" : "false") + ",\"spostata\":" + (spostata() ? "true" : "false") + (posFissa() ? String(",\"lat\":") + String(mLat, 6) + ",\"lon\":" + String(mLon, 6) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"tx\":" + String(ultimoTx) + ",\"pmu\":\"" + pmuNome + "\",\"radio\":\"" + chipRadio + "\",\"diag\":\"" + diagnosi + "\",\"tag\":[";
   uint32_t ora = millis(); bool primo = true;
   portENTER_CRITICAL(&muxTag);
@@ -683,7 +706,7 @@ void invia() {
   p[0] = 'A'; p[1] = 'C'; p[2] = T_STATO; p[3] = mioId >> 8; p[4] = mioId & 0xFF; p[5] = seq;
   p[6] = batteria(); p[7] = blu; p[8] = rossi; p[9] = n;
   memcpy(p + 10, &lat, 4); memcpy(p + 14, &lon, 4);
-  p[18] = owner; p[19] = progF; p[20] = (uint8_t)constrain((int)(100 * prog / tempoConq), 0, 100); p[21] = (contesa ? 1 : 0) | (posFissa() ? 2 : 0) | (spostata() ? 4 : 0) | (pausa ? 32 : 0);   // bit: contesa, posizione fissa, spostata
+  p[18] = owner; p[19] = progF; p[20] = (uint8_t)constrain((int)(100 * prog / tempoConq), 0, 100); p[21] = (contesa ? 1 : 0) | (posFissa() ? 2 : 0) | (spostata() ? 4 : 0) | (pausa ? 32 : 0) | (ospedale ? 64 : 0);   // bit: contesa, posizione fissa, spostata
   p[22] = (uint8_t)(int8_t)soglia; p[23] = tempoConq >> 8; p[24] = tempoConq & 0xFF;
   if (base) { p[7] = inAttesa(); p[8] = min<int>(rinati, 255); p[20] = puzzlePct(); p[21] |= 8 | (vittoria ? 16 : 0); p[23] = attesaRig >> 8; p[24] = attesaRig & 0xFF; }
   int st = trasmetti(p, TESTA + 4 * n);
@@ -794,12 +817,21 @@ void aggiornaDisplay() {
   portEXIT_CRITICAL(&muxTag);
   if (mq.length() && (ora / 3000) % 2) n1 = "Colpiti:" + mq;
   if (vicina && (ora / 2000) % 2) n1 = "TROPPO VICINA " + String(dV) + "m!";
+  if (ospedale && nRig && (!n1.length() || (ora / 2500) % 2)) {
+    String t = "";
+    for (int i = 0; i < nRig && i < 2; i++) {
+      t += String(i ? "  " : "") + (rig[i].f == 1 ? "B" : "R") + String(rig[i].n) + " ";
+      if (rig[i].fatto) t += "VAI!"; else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; t += String(r) + "s"; }
+    }
+    n1 = t;
+  }
   centrato(n1, 47, 1);
   if (statoLoRa) { oled.setCursor(0, 56); oled.print(diagnosi); }
   else {
     int x = iconaBatt(0, 56);
     String g = gpsBreve();
     oled.setCursor(x + 6, 56); oled.print(g);
+    if (ospedale) { oled.setCursor(x + 6 + g.length() * 6 + 4, 56); oled.print("+"); }
     if (muto) { oled.setCursor(128 - 4 * 6, 56); oled.print("MUTO"); }
   }
   oled.display();
@@ -819,6 +851,8 @@ String comando(String c) {
   if (k == "base") { base = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0; owner = base; prog = 0; progF = 0; nRig = 0; vittoria = false; puzzleDa = 0; rinati = 0; salva(); ultimoInvio = 0; return base ? String("BASE ") + nomeFaz(base) + ": rigenerazione " + String(attesaRig) + " s, puzzle " + String(puzzleS) + " s" : String("torna bandiera"); }
   if (k == "attesa" && v.length()) { attesaRig = constrain(v.toInt(), 5, 600); salva(); return "rigenerazione dopo " + String(attesaRig) + " s nella base"; }
   if (k == "puzzle" && v.length()) { puzzleS = constrain(v.toInt(), 0, 300); salva(); return "puzzle: oggetti nella base per " + String(puzzleS) + " s"; }
+  if (k == "ospedale") { ospedale = !(v == "0" || v == "no" || v == "off"); pref.putBool("ospedale", ospedale); nRig = 0; ultimoInvio = millis() - invioMs + 1500; return ospedale ? "OSPEDALE: rigenerazione " + String(attesaRig) + " s toccando la scatola (" + String(sogliaRig) + " dBm)" : String("ospedale spento"); }
+  if (k == "rigsoglia" && v.length()) { sogliaRig = constrain(v.toInt(), -100, -30); pref.putInt("rigsoglia", sogliaRig); return "rigenerazione: tag sopra " + String(sogliaRig) + " dBm"; }
   if (k == "pausa") { pausa = !(v == "0" || v == "no" || v == "off"); pref.putBool("pausa", pausa); prog = 0; progF = 0; ultimoInvio = millis() - invioMs + 1500; return pausa ? String("IN PAUSA: non conta e non suona") : String("VIA! si gioca"); }
   if (k == "vittoria") { uint8_t f = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0; if (f != vittF) { vittF = f; ultimoInvio = millis() - invioMs + 2000; } return vittF ? String("VITTORIA ") + nomeFaz(vittF) : String("partita ripresa"); }
   if (k == "reset" && base) { nRig = 0; vittoria = false; puzzleDa = 0; rinati = 0; ultimoInvio = 0; return "base azzerata"; }
@@ -891,7 +925,7 @@ void setup() {
   pref.begin("ac", false);
   validoMs = pref.getUInt("valido", 8000);
   soglia = pref.getInt("soglia", SOGLIA_RSSI); tempoConq = pref.getInt("tempo", CONQUISTA_S); luce = pref.getInt("luce", LUCE);
-  pausa = pref.getBool("pausa", false);
+  pausa = pref.getBool("pausa", false); ospedale = pref.getBool("ospedale", false); sogliaRig = pref.getInt("rigsoglia", -55);
   base = pref.getUChar("base", 0); attesaRig = pref.getInt("attesa", 60); puzzleS = pref.getInt("puzzle", 20); owner = base;
   muto = pref.getBool("muto", false); buzBasso = pref.getBool("buzBasso", BUZZER_BASSO);
   chatRipete = true;   // le bandiere fanno da ripetitori per la chat dei team leader
@@ -946,7 +980,7 @@ void loop() {
   eraFissa = posFissa();
   static uint32_t ultimoPasso = millis(), ultimoDisp = 0;
   // conteggio ogni secondo (prima solo a ogni invio, ogni 20 s: per questo l'uscita dall'area era lenta)
-  if (millis() - ultimoPasso >= 1000) { if (pausa) { conta(); progF = 0; prog = 0; contesa = false; } else if (base) passoBase(); else { conta(); passoConquista((millis() - ultimoPasso) / 1000.0f); } ultimoPasso = millis(); }
+  if (millis() - ultimoPasso >= 1000) { if (pausa) { conta(); progF = 0; prog = 0; contesa = false; } else if (base) passoBase(); else { conta(); passoConquista((millis() - ultimoPasso) / 1000.0f); passoOspedale(); } ultimoPasso = millis(); }
   if (millis() - ultimoDisp >= 1000) { ultimoDisp = millis(); aggiornaDisplay(); }
   // un po' di casualità sul ritmo, così due bandiere non trasmettono sempre insieme
   static uint32_t attesa = INVIO_MS;
@@ -1113,7 +1147,14 @@ void mandaTagHq() {
 //     l'obiettivo resta per sempre alla fazione che li ha portati. 2) tenere tutte le bandiere.
 //     Vince chi ha l'obiettivo degli oggetti E tiene tutte le bandiere.
 // A vittoria l'HQ manda "vittoria" a tutte le bandiere (sirena e scritta) e la ripete ogni 20 s.
-uint8_t partita = 0, vincitore = 0, missione = 0; int sogliaConsegna = -70; uint32_t ultimaVitt = 0;
+String msgTesto = ""; uint32_t msgFino = 0;   // scritta grande per qualche secondo (es. "RIENTRA B3"), comando "msg <testo>"
+uint8_t partita = 0, vincitore = 0, missione = 0;
+// rigenerazione all'HQ (dopo la consegna degli oggetti): chi tocca l'HQ aspetta "attesa" secondi, qualsiasi fazione
+struct RigHq { uint8_t f; uint16_t n; uint32_t da, ultimo; bool fatto; };
+RigHq rigHq[24]; int nRigHq = 0, attesaHq = 60, sogliaRigHq = -60; uint16_t rinatiHq = 0;
+bool inRigHq(uint8_t f, uint16_t n) { for (int i = 0; i < nRigHq; i++) if (rigHq[i].f == f && rigHq[i].n == n && !rigHq[i].fatto) return true; return false; }
+// oggetti visti dai LoRa caposquadra: chi li ha in mano
+struct OggVisto { uint16_t lora; uint8_t stato, faz; uint32_t t; } oggVisto[3]; int sogliaConsegna = -70; uint32_t ultimaVitt = 0;
 bool oggHq[3] = { false, false, false }; uint8_t chiConsegna = 0;
 void comando(String c);
 void controllaPartita() {
@@ -1128,18 +1169,37 @@ void controllaPartita() {
   if (partita == 1) v = tutte;
   else {
     bool q[3] = { false, false, false }; int fb = 0, fr = 0;
+    struct V { uint8_t f; uint16_t n; } vic[MAX_TAG_HQ]; int nv = 0;
     portENTER_CRITICAL(&muxHq);
     for (int i = 0; i < nTagHq; i++) {
-      TagHq &t = tagHq[i]; if (ora - t.visto > 4000 || t.rssi < sogliaConsegna) continue;
-      if (t.f == 3 && t.n >= 1 && t.n <= 2) q[t.n] = true; else if (t.f == 1) fb++; else if (t.f == 2) fr++;
+      TagHq &t = tagHq[i]; if (ora - t.visto > 4000) continue;
+      if (t.rssi >= sogliaRigHq && t.f != 3 && nv < MAX_TAG_HQ) vic[nv++] = { t.f, t.n };
+      if (t.rssi < sogliaConsegna) continue;
+      if (t.f == 3 && t.n >= 1 && t.n <= 2) q[t.n] = true;
+      else if (!inRigHq(t.f, t.n)) { if (t.f == 1) fb++; else if (t.f == 2) fr++; }   // chi sta rigenerando non porta niente
     }
     portEXIT_CRITICAL(&muxHq);
-    if (fb != fr) chiConsegna = fb > fr ? 1 : 2;
+    if (missione) { q[1] = q[2] = false; }   // consegnati: da qui la valigetta e la chiave non contano più
+    // chi consegna: un operatore vivo, e i suoi sono più degli altri; a pari o senza nessuno non si assegna
+    chiConsegna = fb > fr ? 1 : fr > fb ? 2 : 0;
+    // rigenerazione all'HQ, solo dopo la consegna
+    if (missione) {
+      for (int k = 0; k < nv; k++) {
+        int i = 0; for (; i < nRigHq; i++) if (rigHq[i].f == vic[k].f && rigHq[i].n == vic[k].n) break;
+        if (i == nRigHq) { if (nRigHq < 24) rigHq[nRigHq++] = { vic[k].f, vic[k].n, ora, ora, false }; }
+        else rigHq[i].ultimo = ora;
+      }
+      for (int i = 0; i < nRigHq; i++) {
+        if (ora - rigHq[i].ultimo > 4000) { rigHq[i] = rigHq[nRigHq - 1]; nRigHq--; i--; continue; }
+        if (!rigHq[i].fatto && ora - rigHq[i].da >= (uint32_t)attesaHq * 1000UL) { rigHq[i].fatto = true; rinatiHq++; registro(String("rigenerato all'HQ ") + (rigHq[i].f == 1 ? "B" : "R") + String(rigHq[i].n)); }
+      }
+    } else nRigHq = 0;
     if (q[1] != oggHq[1] || q[2] != oggHq[2]) { oggHq[1] = q[1]; oggHq[2] = q[2]; esci("{\"consegna\":{\"valigetta\":" + String(q[1] ? "true" : "false") + ",\"chiave\":" + String(q[2] ? "true" : "false") + ",\"da\":" + jsonFaz(chiConsegna) + "}}"); }
     if (!missione && q[1] && q[2] && chiConsegna) {
       missione = chiConsegna; pref.putUChar("missione", missione);
-      esci("{\"missione\":" + jsonFaz(missione) + "}");
-      registro(String("OBIETTIVO OGGETTI ai ") + nomeFaz(missione) + ": ora devono tenere tutte le bandiere");
+      esci("{\"missione\":" + jsonFaz(missione) + ",\"operatori\":{\"blu\":" + String(fb) + ",\"rossi\":" + String(fr) + "}}");
+      registro(String("OBIETTIVO OGGETTI ai ") + nomeFaz(missione) + " (operatori all'HQ: B" + String(fb) + " R" + String(fr) + "): ora devono tenere tutte le bandiere");
+      msgTesto = String("OGGETTI ") + (missione == 1 ? "BLU" : "ROSSI"); msgFino = millis() + 8000;
     }
     if (missione && tutte == missione) v = missione;
   }
@@ -1148,7 +1208,8 @@ void controllaPartita() {
     esci(String("{\"vittoria\":") + jsonFaz(v) + ",\"partita\":" + String(partita) + "}");
   }
 }
-String msgTesto = ""; uint32_t msgFino = 0;   // scritta grande per qualche secondo (es. "RIENTRA B3"), comando "msg <testo>"
+// (msgTesto e msgFino sono dichiarati prima di controllaPartita)
+// per qualche secondo (es. "RIENTRA B3"), comando "msg <testo>"
 
 void mostra() {
   if (!haOled) return;
@@ -1186,9 +1247,31 @@ void mostra() {
   }
   if (partita == 2) {
     oled.setTextSize(1);
+    if (missione && (millis() / 5000) % 2 == 0) {
+      // schermata 1: dove sta la bandiera nemica (quella che chi ha gli oggetti non tiene ancora)
+      String m = String("OBIETTIVO ") + (missione == 1 ? "BLU" : "ROSSI"); oled.setCursor((128 - m.length() * 6) / 2, 0); oled.print(m);
+      oled.setCursor(0, 12); oled.print("BANDIERA DA PRENDERE:");
+      int y = 24, k = 0;
+      for (int i = 0; i < nBand && y < 60; i++) {
+        Band &b = band[i]; if (b.base || b.owner == missione || !(b.lat || b.lon)) continue;
+        Utm u = aUtm(b.lat, b.lon); char t1[24], t2[24];
+        snprintf(t1, sizeof(t1), "%d%c E%07ld", u.zona, u.banda, (long)lround(u.E)); snprintf(t2, sizeof(t2), "    N%07ld", (long)lround(u.N));
+        oled.setCursor(0, y); oled.print(t1); oled.setCursor(0, y + 10); oled.print(t2); y += 22; k++;
+      }
+      if (!k) { oled.setCursor(0, 30); oled.print("(posizione non nota)"); }
+      oled.display(); return;
+    }
     if (missione) {
-      String m = String("OGGETTI: ") + (missione == 1 ? "BLU" : "ROSSI"); oled.setCursor((128 - m.length() * 6) / 2, 0); oled.print(m);
-      String m2 = "manca: tutte le bandiere"; oled.setCursor((128 - m2.length() * 6) / 2, 10); oled.print(m2);
+      // schermata 2: rigenerazione all'HQ
+      oled.setCursor(4, 0); oled.print("RIGENERAZIONE HQ " + String(attesaHq) + "s");
+      int y = 14;
+      for (int i = 0; i < nRigHq && y < 60; i++) {
+        String t = String(rigHq[i].f == 1 ? "B" : "R") + String(rigHq[i].n) + "  ";
+        if (rigHq[i].fatto) t += "VAI!"; else { int r = attesaHq - (int)((millis() - rigHq[i].da) / 1000); if (r < 0) r = 0; char b2[8]; snprintf(b2, sizeof(b2), "%d:%02d", r / 60, r % 60); t += b2; }
+        oled.setTextSize(rigHq[i].fatto ? 2 : 1); oled.setCursor(0, y); oled.print(t); y += rigHq[i].fatto ? 18 : 11;
+      }
+      if (!nRigHq) { oled.setCursor(0, 30); oled.print("tocca la scatola"); oled.setCursor(0, 42); oled.print("per rigenerarti"); }
+      oled.display(); return;
     } else {
       oled.setCursor(4, 0); oled.print("PORTA QUI VALIGETTA");
       oled.setCursor(10, 10); oled.print(String("+ CHIAVE   ") + (oggHq[1] ? "V" : "-") + (oggHq[2] ? "C" : "-"));
@@ -1220,6 +1303,7 @@ void comando(String c) {
     String v = low.substring(7); v.trim();
     if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
     else { partita = constrain(v.toInt(), 0, 2); vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
+    nRigHq = 0; rinatiHq = 0;
     // si prepara la manche: via la vittoria, (due bandiere: tutte NEUTRE), tutte IN PAUSA fino al "VIA!"
     if (partita) { comando("cmd tutte vittoria 0"); delay(150); if (partita == 1) { comando("cmd tutte reset"); delay(150); } comando("cmd tutte pausa 1"); }
     pref.putUChar("missione", 0);
@@ -1228,6 +1312,8 @@ void comando(String c) {
     esci("{\"partitaHq\":" + String(partita) + "}");
     return;
   }
+  if (low.startsWith("attesa ")) { attesaHq = constrain(low.substring(7).toInt(), 5, 600); pref.putInt("attesa", attesaHq); registro("rigenerazione all'HQ dopo " + String(attesaHq) + " s"); return; }
+  if (low.startsWith("rigsoglia ")) { sogliaRigHq = constrain(low.substring(10).toInt(), -100, -30); pref.putInt("rigsoglia", sogliaRigHq); registro("rigenerazione all'HQ: tag sopra " + String(sogliaRigHq) + " dBm"); return; }
   if (low.startsWith("consegna ")) { sogliaConsegna = constrain(low.substring(9).toInt(), -100, -30); pref.putInt("consegna", sogliaConsegna); registro("consegna all'HQ: tag sopra " + String(sogliaConsegna) + " dBm"); return; }
   if (low.startsWith("cmd ")) {
     String resto = c.substring(4); resto.trim();
@@ -1254,7 +1340,7 @@ void comando(String c) {
 
 void setup() {
   avvioComune("HQ");
-  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70); missione = pref.getUChar("missione", 0);
+  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70); missione = pref.getUChar("missione", 0); attesaHq = pref.getInt("attesa", 60); sogliaRigHq = pref.getInt("rigsoglia", -60);
   avviaBle("AC-HQ-" + idTesto(mioId));
   chatRipete = true;
   chatCb = [](const uint8_t *p, size_t n, float rssi) {
@@ -1306,6 +1392,17 @@ void loop() {
   if (st != RADIOLIB_ERR_NONE || len < 5 || p[0] != 'A' || p[1] != 'C') { nScartati++; registro("pacchetto scartato (err " + String(st) + ", " + String(len) + " byte, " + String((int)rs) + " dBm)"); return; }
   nPacchetti++;
   uint16_t id = (p[3] << 8) | p[4];
+  if (p[2] == T_OGG && len >= 16) {
+    uint8_t n = p[5], stato = p[6], faz = p[7]; int32_t la, lo; memcpy(&la, p + 8, 4); memcpy(&lo, p + 12, 4);
+    if (n >= 1 && n <= 2) oggVisto[n] = { id, stato, faz, millis() };
+    const char *cosa = n == 1 ? "VALIGETTA" : n == 2 ? "CHIAVE" : "OGGETTO";
+    const char *st2 = stato == 1 ? "presa" : stato == 2 ? "in movimento" : "lasciata";
+    char h[220]; snprintf(h, sizeof(h), "{\"oggetto\":\"%s\",\"stato\":\"%s\",\"lora\":\"%s\",\"f\":%s,\"lat\":%.6f,\"lon\":%.6f,\"rssiLora\":%.0f}",
+             cosa, st2, idTesto(id).c_str(), jsonFaz(faz).c_str(), la / 1e6, lo / 1e6, rs);
+    esci(h);
+    registro(String(cosa) + " " + st2 + " vicino al LoRa " + idTesto(id) + " (" + nomeFaz(faz) + ")");
+    return;
+  }
   if (p[2] == T_CMD && len > 5) {
     uint16_t a = (p[3] << 8) | p[4];
     if (a == 0xFFFF || a == mioId) {
@@ -1337,9 +1434,9 @@ void loop() {
   int32_t lat, lon; memcpy(&lat, p + 10, 4); memcpy(&lon, p + 14, 4);
   b.base = p[21] & 8; if (lat || lon) { b.lat = lat / 1e6; b.lon = lon / 1e6; }
   char h[420];
-  snprintf(h, sizeof(h), "{\"bandiera\":\"%s\",\"seq\":%u,\"blu\":%u,\"rossi\":%u,\"owner\":%s,\"conq\":%s,\"pct\":%u,\"contesa\":%s,\"soglia\":%d,\"tempo\":%u,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"gpsFisso\":%s,\"spostata\":%s,\"pausa\":%s,\"rssiLora\":%.0f,\"snr\":%.1f,\"tag\":[",
+  snprintf(h, sizeof(h), "{\"bandiera\":\"%s\",\"seq\":%u,\"blu\":%u,\"rossi\":%u,\"owner\":%s,\"conq\":%s,\"pct\":%u,\"contesa\":%s,\"soglia\":%d,\"tempo\":%u,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"gpsFisso\":%s,\"spostata\":%s,\"pausa\":%s,\"ospedale\":%s,\"rssiLora\":%.0f,\"snr\":%.1f,\"tag\":[",
            idTesto(id).c_str(), p[5], p[7], p[8], jsonFaz(p[18]).c_str(), jsonFaz(p[19]).c_str(), p[20], (p[21] & 1) ? "true" : "false",
-           (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, (p[21] & 2) ? "true" : "false", (p[21] & 4) ? "true" : "false", (p[21] & 32) ? "true" : "false", rs, sn);
+           (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, (p[21] & 2) ? "true" : "false", (p[21] & 4) ? "true" : "false", (p[21] & 32) ? "true" : "false", (p[21] & 64) ? "true" : "false", rs, sn);
   String out = h;
   if (p[21] & 8) {   // è una BASE (rigenerazione + puzzle): stessa forma, altri campi
     char hb[220];
@@ -1465,7 +1562,7 @@ void leggiSquadra(const String &t) {
 class AscoltoPat : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice *d) override {
     uint8_t u[16]; uint16_t ma, mi;
-    if (!trovaIbeacon(d->getPayload(), d->getPayloadLength(), u, ma, mi) || memcmp(u, uuidPat, 16) || (ma != 1 && ma != 2)) return;
+    if (!trovaIbeacon(d->getPayload(), d->getPayloadLength(), u, ma, mi) || memcmp(u, uuidPat, 16) || (ma != 1 && ma != 2 && ma != 3)) return;   // 3 = oggetti
     int r = d->getRSSI(); uint32_t ora = millis();
     portENTER_CRITICAL(&muxPat);
     int i = 0; for (; i < nVistiPat; i++) if (vistiPat[i].f == ma && vistiPat[i].n == mi) break;
@@ -1489,6 +1586,31 @@ int operatori() {
 // schermata principale: team, squadra, operatori vicini, fazione, batteria e GPS
 void centra(const String &t, int y, int sz) { oled.setTextSize(sz); int w = t.length() * 6 * sz; oled.setCursor(max(0, (128 - w) / 2), y); oled.print(t); }
 String maiuscolo(String t) { t.toUpperCase(); return t; }
+// oggetti (valigetta 1, chiave 2) vicini a questo LoRa: chi li ha in mano. Preso = vicino per 15 s; poi ogni 60 s la posizione;
+// lasciato = non lo sento più da 30 s. Lo sa solo l'HQ (pacchetto T_OGG), il display del LoRa non dice niente.
+struct OggPat { uint32_t vicinoDa, ultimo, inviato; bool preso; } oggPat[3];
+void inviaOgg(uint8_t n, uint8_t stato) {
+  bool ok = gps.location.isValid() && gps.location.age() < 10000;
+  int32_t la = ok ? (int32_t)(gps.location.lat() * 1e6) : 0, lo = ok ? (int32_t)(gps.location.lng() * 1e6) : 0;
+  uint8_t q[16] = { 'A', 'C', T_OGG, (uint8_t)(mioId >> 8), (uint8_t)(mioId & 0xFF), n, stato, miaFaz };
+  memcpy(q + 8, &la, 4); memcpy(q + 12, &lo, 4);
+  trasmetti(q, sizeof(q)); radio.startReceive();
+  esci(String("{\"log\":\"oggetto ") + (n == 1 ? "VALIGETTA" : "CHIAVE") + (stato == 1 ? " preso" : stato == 2 ? " in movimento" : " lasciato") + "\"}");
+}
+void controllaOggetti() {
+  uint32_t ora = millis(); int rs[3] = { -127, -127, -127 }; uint32_t vis[3] = { 0, 0, 0 };
+  portENTER_CRITICAL(&muxPat);
+  for (int i = 0; i < nVistiPat; i++) { VistoPat &v = vistiPat[i]; if (v.f == 3 && v.n >= 1 && v.n <= 2) { rs[v.n] = v.rssi; vis[v.n] = v.t; } }
+  portEXIT_CRITICAL(&muxPat);
+  for (int n = 1; n <= 2; n++) {
+    OggPat &o = oggPat[n];
+    bool vicino = vis[n] && ora - vis[n] < 5000 && rs[n] >= -72;
+    if (vicino) { if (!o.vicinoDa) o.vicinoDa = ora; o.ultimo = ora; } else if (!o.preso) o.vicinoDa = 0;
+    if (!o.preso && o.vicinoDa && ora - o.vicinoDa >= 15000) { o.preso = true; o.inviato = ora; inviaOgg(n, 1); }
+    else if (o.preso && vicino && ora - o.inviato >= 60000) { o.inviato = ora; inviaOgg(n, 2); }
+    else if (o.preso && ora - o.ultimo > 30000) { o.preso = false; o.vicinoDa = 0; inviaOgg(n, 0); }
+  }
+}
 void schermataPat(bool gpsOk) {
   if (!haOled) return;
   String n = mioNome; n.replace("\xC2\xB7", "|"); n.replace(" - ", "|"); n.replace("-", "|"); n.replace("/", "|");
@@ -1608,6 +1730,8 @@ void loop() {
   // (che il LoRa c'è lo dice già l'annuncio della chat, ogni 2 minuti)
   static uint32_t attesa = PATTUGLIA_MS;
   if (statoLoRa == 0 && ok && millis() - ultimo >= attesa) { ultimo = millis(); attesa = PATTUGLIA_MS + random(0, 3000); inviaPos(); }
+  static uint32_t ultimoOgg = 0;
+  if (statoLoRa == 0 && millis() - ultimoOgg >= 1000) { ultimoOgg = millis(); controllaOggetti(); }
   static uint32_t annuncio = 0;
   if (statoLoRa == 0 && millis() - annuncio > 120000) { annuncio = millis() - random(0, 8000); chatAnnuncia(miaFaz, batteria(), nomeVisto()); }
   // radio: chat e annunci degli altri
@@ -1617,7 +1741,18 @@ void loop() {
     int st = radio.readData(p, min(len, sizeof(p)));
     float rs = radio.getRSSI();
     radio.startReceive();
-    if (st == RADIOLIB_ERR_NONE && !chatRicevi(p, min(len, sizeof(p)), rs) && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_RISP) {
+    bool chat = st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p)), rs);
+    // fine partita dall'HQ: "vittoria 1|2" a tutti -> scritta grande anche sul LoRa del caposquadra
+    if (st == RADIOLIB_ERR_NONE && !chat && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_CMD && ((p[3] << 8) | p[4]) == 0xFFFF) {
+      p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); t.toLowerCase();
+      if (t.startsWith("vittoria ")) {
+        String v = t.substring(9); v.trim(); uint8_t f = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0;
+        static uint8_t vista = 0;
+        if (f && f != vista) { msgTipo = "FINE"; msgNome = "PARTITA"; msgTesto = String("VITTORIA ") + (f == 1 ? "BLU" : "ROSSI"); msgDa = millis(); msgNuovo = true; sveglia(60000); esci(String("{\"log\":\"VITTORIA ") + (f == 1 ? "BLU" : "ROSSI") + "\"}"); }
+        vista = f;
+      }
+    }
+    if (st == RADIOLIB_ERR_NONE && !chat && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_RISP) {
       uint16_t id = (p[3] << 8) | p[4]; p[min(len, sizeof(p) - 1)] = 0;
       String t = String((char *)p + 5); t.replace("\"", "'");
       esci("{\"risposta\":\"" + idTesto(id) + "\",\"testo\":\"" + t + "\",\"rssiLora\":" + String((int)rs) + "}");
