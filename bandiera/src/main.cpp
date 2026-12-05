@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.3"
+#define VERSIONE "1.10.4"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -90,6 +90,15 @@ void scrivi(const String &r1, const String &r2, const String &r3 = "", const Str
   oled.setTextSize(2); oled.setCursor(0, 12); oled.println(r2);
   oled.setTextSize(1); oled.setCursor(0, 32); oled.println(r3); oled.setCursor(0, 42); oled.println(r4); oled.setCursor(0, 52); oled.println(r5);
   oled.display();
+}
+// batteria: icona + percentuale (o USB). Ritorna dove finisce il testo
+int iconaBatt(int x, int y) {
+  uint8_t b = batteria();
+  oled.drawRect(x, y, 16, 8, SSD1306_WHITE); oled.fillRect(x + 16, y + 2, 2, 4, SSD1306_WHITE);
+  if (b != 255) oled.fillRect(x + 2, y + 2, (12 * min<int>(b, 100)) / 100, 4, SSD1306_WHITE); else oled.drawLine(x + 4, y + 4, x + 12, y + 4, SSD1306_WHITE);
+  String t = b == 255 ? String("USB") : String(b) + "%";
+  oled.setTextSize(1); oled.setCursor(x + 21, y); oled.print(t);
+  return x + 21 + t.length() * 6;
 }
 String idTesto(uint16_t id) { char b[6]; snprintf(b, sizeof(b), "%04X", id); return String(b); }
 const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : f == 3 ? "oggetto" : "nessuna"; }
@@ -745,15 +754,6 @@ void invia() {
 }
 
 // display: in alto grandi quanti blu e quanti rossi ci sono, sotto di chi è la bandiera, la barra della conquista e due righe di note
-// batteria: icona + percentuale (o USB). Ritorna dove finisce il testo
-int iconaBatt(int x, int y) {
-  uint8_t b = batteria();
-  oled.drawRect(x, y, 16, 8, SSD1306_WHITE); oled.fillRect(x + 16, y + 2, 2, 4, SSD1306_WHITE);
-  if (b != 255) oled.fillRect(x + 2, y + 2, (12 * min<int>(b, 100)) / 100, 4, SSD1306_WHITE); else oled.drawLine(x + 4, y + 4, x + 12, y + 4, SSD1306_WHITE);
-  String t = b == 255 ? String("USB") : String(b) + "%";
-  oled.setTextSize(1); oled.setCursor(x + 21, y); oled.print(t);
-  return x + 21 + t.length() * 6;
-}
 void centrato(const String &t, int y, int dim) { int w = t.length() * 6 * dim; oled.setTextSize(dim); oled.setCursor(max(0, (128 - w) / 2), y); oled.print(t); }
 String fa(uint32_t da) { uint32_t s = (millis() - da) / 1000; return s < 60 ? String(s) + "s fa" : String(s / 60) + "min fa"; }
 void aggiornaDisplay() {
@@ -1320,6 +1320,13 @@ void mostra() {
   if (partita == 1) {
     oled.setTextSize(1); oled.setCursor(0, 0); oled.print("PARTITA: DUE BANDIERE");
     for (int i = 0, y = 14; i < nBand && y < 60; i++) { Band &b = band[i]; if (b.base) continue; oled.setTextSize(2); oled.setCursor(0, y); oled.printf("%s %s", idTesto(b.id).c_str(), b.owner == 1 ? "BLU" : b.owner == 2 ? "ROS" : "---"); y += 22; }
+    oled.display(); return;
+  }
+  // schermata normale: HQ gigante e la batteria in basso al centro (i dettagli sono nell'app)
+  if (!statoLoRa) {
+    oled.setTextSize(5); oled.setCursor((128 - 2 * 30) / 2, 6); oled.print("HQ");
+    String bt = batteria() == 255 ? String("USB") : String(batteria()) + "%";
+    int w = 21 + bt.length() * 6; iconaBatt((128 - w) / 2, 56);
     oled.display(); return;
   }
   oled.setCursor(0, 0); oled.printf("HQ %s %s pk%d P%d%s", bleConnesso ? "BT" : "--", idTesto(mioId).c_str(), nPacchetti, nPat, statoLoRa ? " LORA!" : "");
