@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.00';
+  var VERSIONE = '1.01';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2070,7 +2070,11 @@
       if (!TOOL) return S.eliminaBeacon(mac);
       var o = regLocale(); delete o[mac]; try { localStorage.setItem(LREG, JSON.stringify(o)); } catch (e) {} riceviReg(regDaLocale()); return Promise.resolve();
     }
-    var stopReg = TOOL ? (setTimeout(function () { riceviReg(regDaLocale()); }, 0), function () {}) : S.ascoltaBeacon(riceviReg);
+    // nell'Officina il registro è su questo telefono: subito, senza aspettare niente
+    var stopReg = TOOL ? function () {} : S.ascoltaBeacon(riceviReg);
+    if (TOOL) { try { var r0 = regDaLocale(); var p00 = r0.filter(function (x) { return x.id === '_piano'; })[0]; piano = p00 ? { blu: p00.blu || 0, rossa: p00.rossa || 0 } : null; reg = r0.filter(function (x) { return x.id.charAt(0) !== '_'; }); } catch (e) { reg = []; } }
+    // rete lenta o assente: dopo 6 s si va avanti lo stesso (il registro arriva quando c'è)
+    setTimeout(function () { if (reg === null) { reg = []; toast('Registro dei tag non disponibile (sei offline?): vado avanti senza'); disegna(); } }, 6000);
     function riceviReg(r) {
       r = r || [];
       var p0 = r.filter(function (x) { return x.id === '_piano'; })[0];
