@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.01';
+  var VERSIONE = '1.02';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2054,7 +2054,12 @@
     var b = BANCO, I = b.inj, box = el('div', 'bp'); app.appendChild(box);
     var reg = null, faz = (function () { try { return localStorage.getItem('bp-faz') || 'blu'; } catch (e) { return 'blu'; } })();
     var fase = 'pronto', target = null, tag = null, esito = null, attesa = null, scelto = null, controllo = null, timer = null;
-    var modo = 'uno', L = null, Bt = null, utenti = null, report = [], stopU = null, Rp = null;
+    var modo = 'uno', L = null, Bt = null, utenti = null, report = [], stopU = null, Rp = null, Rt = null;
+    function ritiroDa() { var v = 0; try { v = +localStorage.getItem('ritiro-da') || 0; } catch (e) {} if (!v) { v = Date.now() - 12 * 3600e3; try { localStorage.setItem('ritiro-da', String(v)); } catch (e) {} } return v; }
+    function ritiroGiro() {
+      if (modo !== 'ritiro' || !b.via) return;
+      Rt = Rt || {}; Rt.ascolto = true; Rt.v = I.viciniT || 0; Rt.t = Date.now(); bancoInvia('elenco');
+    }
     var stopRep = S.ascoltaReportBatt(function (r) { report = r; if (modo === 'batterie') disegna(); });
     var piano = null, pianoEdit = false;   // quanti tag per fazione: documento beacon/_piano
     // registro dei tag: nel database; nell'Officina (senza account) su questo telefono
@@ -2258,6 +2263,7 @@
         alt.appendChild(tasto('TANTI TAG INSIEME', '', function () { modo = 'lotto'; L = { fase: 'conta' }; disegna(); }));
         alt.appendChild(tasto('BATTERIE', '', function () { modo = 'batterie'; Bt = null; disegna(); }));
         alt.appendChild(tasto('ASSEGNA AI GIOCATORI', '', function () { modo = 'assegna'; caricaUtenti(); disegna(); }));
+        alt.appendChild(tasto('RESTITUZIONE', '', function () { modo = 'ritiro'; Rt = { ascolto: false }; disegna(); ritiroGiro(); }));
         box.appendChild(alt);
       }
       // 5. controllo finale: quali tag si sentono davvero
@@ -2498,6 +2504,28 @@
         });
         box.appendChild(rp); return;
       }
+      if (modo === 'ritiro') {
+        // RESTITUZIONE: i tag riconsegnati si appoggiano sulla T-Beam (o in una scatola lì accanto): ogni ~10 s l'iniettore
+        // ascolta chi c'è vicino e li segna come resi. Chi non risulta reso ce l'ha ancora.
+        var da = ritiroDa(), lst2 = (reg || []).slice().sort(function (a, c) { return a.f === c.f ? a.n - c.n : a.f === 'blu' ? -1 : a.f === 'rossa' && c.f === 'blu' ? 1 : a.f === 'oggetto' ? 1 : -1; });
+        var conNome2 = lst2.filter(function (x) { return x.gioc; }), base2 = conNome2.length ? conNome2.concat(lst2.filter(function (x) { return !x.gioc && x.f === 'oggetto'; })) : lst2;
+        var reso = function (x) { return x.reso && x.reso >= da; };
+        var resi = base2.filter(reso), fuori = base2.filter(function (x) { return !reso(x); });
+        card = grosso('', 'Restituzione', 'Appoggia ogni tag riconsegnato sulla T-Beam (o mettili in una scatola lì accanto): si segna da solo.');
+        card.appendChild(el('div', 'bp-esito ' + (fuori.length ? 'warn' : 'ok'), fuori.length ? 'Riconsegnati ' + resi.length + ' su ' + base2.length + ' · mancano ' + fuori.length : 'Tutti riconsegnati (' + base2.length + ')'));
+        card.appendChild(el('p', 'hint', (Rt && Rt.ascolto ? '📡 Ascolto in corso…' : '📡 In attesa del prossimo ascolto') + ' · raccolta iniziata ' + new Date(da).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' })));
+        var riga2 = function (x, ok) {
+          var row = el('div', 'bp-ass ' + x.f); row.appendChild(el('b', null, sig(x.f, x.n)));
+          row.appendChild(el('span', null, (x.gioc || '—') + (ok ? ' · reso ' + new Date(x.reso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + (x.resoMano ? ' (a mano)' : '') : '')));
+          row.appendChild(bottone(ok ? 'Annulla' : 'Reso a mano', 'mini', function () { regScrivi(x.id, ok ? { reso: null, resoMano: null } : { reso: Date.now(), resoMano: true }, true).catch(errore); }));
+          return row;
+        };
+        if (fuori.length) { card.appendChild(el('h3', 'sez', '⏳ Ce l\'hanno ancora (' + fuori.length + ')')); fuori.forEach(function (x) { card.appendChild(riga2(x, false)); }); }
+        if (resi.length) { card.appendChild(el('h3', 'sez', '✓ Riconsegnati (' + resi.length + ')')); resi.forEach(function (x) { card.appendChild(riga2(x, true)); }); }
+        card.appendChild(tasto('NUOVA RACCOLTA (riparti da zero)', '', function () { if (!confirm('Ricomincio la raccolta? Tutti i tag tornano «da riconsegnare».')) return; try { localStorage.setItem('ritiro-da', String(Date.now())); } catch (e) {} disegna(); }));
+        card.appendChild(el('p', 'bp-txt bp-pic', 'Tag scarico o rotto? «Reso a mano». I LoRa dei caposquadra non sono tag: contali tu.'));
+        box.appendChild(card); return;
+      }
       if (modo === 'assegna') {
         card = grosso('', 'Chi ha quale tag', 'Scegli il giocatore per ogni tag.');
         if (!utenti) card.appendChild(el('p', 'hint', 'Carico i giocatori…'));
@@ -2522,11 +2550,21 @@
         if (controllo.giro < 2) { controllo.giro++; bancoInvia('elenco'); }
         else controllo = { v: Object.keys(controllo.somma).map(function (k) { return controllo.somma[k]; }), attesa: false };
       }
+      if (modo === 'ritiro' && Rt && Rt.ascolto && (I.viciniT || 0) > (Rt.v || 0)) {
+        Rt.ascolto = false; var ora3 = Date.now(), da3 = ritiroDa();
+        (I.vicini || []).forEach(function (v) {
+          var r = perMac(v.mac); if (!r || v.rssi < -62) return;   // appoggiato o a un passo dalla T-Beam
+          if (!(r.reso && r.reso >= da3)) { regScrivi(r.id, { reso: ora3, resoMano: null }, true).catch(function () {}); toast('✓ Riconsegnato ' + sig(r.f, r.n) + (r.gioc ? ' · ' + r.gioc : '')); }
+        });
+      }
       arrivi(); arriviModi(); disegna();
     };
     // appena collegati chiediamo chi è (l'iniettore risponde con "info")
     var giaChiesto = false;
-    var tk = setInterval(function () { if (b.via && !b.avvio && !giaChiesto) { giaChiesto = true; bancoInvia('info'); } }, 1000);
+    var tk = setInterval(function () {
+      if (b.via && !b.avvio && !giaChiesto) { giaChiesto = true; bancoInvia('info'); }
+      if (modo === 'ritiro' && b.via && (!Rt || !Rt.t || (Rt.ascolto ? Date.now() - Rt.t > 25000 : Date.now() - Rt.t > 4000))) ritiroGiro();
+    }, 1000);
     disegna();
     var prima = chiusura; chiusura = function () { clearInterval(tk); clearTimeout(timer); b.cb = null; if (stopReg) stopReg(); if (stopRep) stopRep(); if (stopU) stopU(); if (prima) prima(); };
   }
