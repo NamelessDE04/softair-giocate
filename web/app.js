@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.90';
+  var VERSIONE = '0.91';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -2493,7 +2493,7 @@
     function sogliaPer(c, m) { return Math.round(c.A - 10 * c.n * Math.log(m) / Math.LN10); }
     function metriPer(c, s) { return Math.pow(10, (c.A - s) / (10 * c.n)); }
     function tick() {
-      var j = selB && b.band[selB];
+      var j = selB && (b.band[selB] || b.basi[selB]);
       if (j && j._t !== ultimoT) {
         ultimoT = j._t;
         var t = (j.tag || []).filter(function (x) { return x.f + x.n === selT; })[0];
@@ -2511,9 +2511,9 @@
     function disegna() {
       testa.textContent = (b.via ? 'COLLEGATO via ' + b.via : 'NON COLLEGATO') + (b.avvio ? ' · ' + b.avvio : '');
       testa.className = 'banco-st ' + (b.via ? 'on' : 'off');
-      var ids = Object.keys(b.band).sort();
+      var ids = Object.keys(b.band).concat(Object.keys(b.basi || {})).sort();
       if (!selB && ids.length) selB = ids[0];
-      var j = selB && b.band[selB], tags = j ? (j.tag || []).slice().sort(function (x, y) { return y.rssi - x.rssi; }) : [];
+      var j = selB && (b.band[selB] || b.basi[selB]), tags = j ? (j.tag || []).slice().sort(function (x, y) { return y.rssi - x.rssi; }) : [];
       var ultime = letture.filter(function (x) { return x != null; }).slice(-3), ora = ultime.length ? Math.round(ultime.reduce(function (a, c) { return a + c; }, 0) / ultime.length) : null;
       var c = curva(TAR[selB] && TAR[selB].punti);
       if (bigEl) { bigEl.textContent = ora != null ? ora + ' dBm' : 'non sentito'; oraEl.textContent = c && ora != null && j ? 'Secondo la curva è a circa ' + metriPer(c, ora).toFixed(1).replace('.', ',') + ' m · ' + (ora >= j.soglia ? 'DENTRO' : 'FUORI') + ' (soglia ' + j.soglia + ' dBm)' : ''; }
@@ -2522,7 +2522,7 @@
       corpo.innerHTML = ''; bigEl = oraEl = null;
       if (!ids.length) { corpo.appendChild(el('p', 'hint', b.via ? 'In attesa di una bandiera… (accendila, aspetta il primo stato)' : 'Collega l\'HQ o una bandiera.')); return; }
       var k = el('div', 'carta'); corpo.appendChild(k);
-      var sb = select(ids.map(function (id) { return [id, 'Bandiera ' + id]; }), selB); sb.onchange = function () { selB = sb.value; selT = ''; letture = []; firma = ''; disegna(); };
+      var sb = select(ids.map(function (id) { var x = b.basi && b.basi[id]; return [id, x ? 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + ' · ' + id : 'Bandiera ' + id]; }), selB); sb.onchange = function () { selB = sb.value; selT = ''; letture = []; firma = ''; disegna(); };
       k.appendChild(campoForm('Bandiera', sb));
       var r2 = el('div', 'riga2');
       r2.appendChild(bottone('⚡ Taratura veloce', 'piccolo', function () { aBand(selB, 'ogni 3'); toast('Stato ogni 3 s'); }));
