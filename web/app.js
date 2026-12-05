@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.06';
+  var VERSIONE = '1.07';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1592,7 +1592,10 @@
     (D.team || []).forEach(function (t) { if (trovato || teamCorto(t) !== tn) return; (t.squadre || []).forEach(function (q) { if (!trovato && (q.nome || '').toUpperCase().trim() === sn) trovato = { t: t, sq: q }; }); });
     return trovato;
   }
-  function beaconUnaVolta() { return new Promise(function (ok) { var st = null, fatto = false; st = S.ascoltaBeacon(function (r) { if (fatto) return; fatto = true; setTimeout(function () { try { st && st(); } catch (e) {} }, 0); ok(r || []); }); setTimeout(function () { if (!fatto) { fatto = true; ok([]); } }, 8000); }); }
+  function beaconUnaVolta() {
+    // nell'Officina (APK) il registro dei tag è sul telefono
+    if (TOOL) { try { var o = JSON.parse(localStorage.getItem('bp-registro') || '{}'); return Promise.resolve(Object.keys(o).filter(function (k) { return k.charAt(0) !== '_'; }).map(function (k) { return Object.assign({ id: k }, o[k]); })); } catch (e) { return Promise.resolve([]); } }
+    return new Promise(function (ok) { var st = null, fatto = false; st = S.ascoltaBeacon(function (r) { if (fatto) return; fatto = true; setTimeout(function () { try { st && st(); } catch (e) {} }, 0); ok(r || []); }); setTimeout(function () { if (!fatto) { fatto = true; ok([]); } }, 8000); }); }
   // giocatori segnati in quella squadra e i loro beacon: { tag: "r1,r4,r7", giocatori: 6, conBeacon: 3, f: 'rossa'|'blu'|'' }
   function tagDiSquadra(tid, sqid) {
     if (TOOL || !tid || !sqid) return Promise.resolve(null);
