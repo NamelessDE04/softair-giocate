@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.2"
+#define VERSIONE "1.10.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -827,7 +827,7 @@ void aggiornaDisplay() {
     double la = fis ? mLat : gps.location.lat(), lo = fis ? mLon : gps.location.lng();
     centrato("BANDIERA", 0, 1);
     int xb = iconaBatt(0, 56);
-    if (!ok) { centrato("NO GPS", 24, 2); String c = "cerco, " + String(gps.satellites.value()) + " sat"; oled.setCursor(128 - c.length() * 6, 56); oled.print(c); oled.display(); return; }
+    if (!ok) { centrato("NO GPS", 24, 2); oled.setTextSize(1); String c = "cerco, " + String(gps.satellites.value()) + " sat"; oled.setCursor(128 - c.length() * 6, 56); oled.print(c); oled.display(); return; }
     if (!fis) { String c = "media " + String(nPos) + "/10"; oled.setCursor(128 - c.length() * 6, 56); oled.print(c); } else { oled.setCursor(128 - 36, 56); oled.print("GPS OK"); }
     Utm u = aUtm(la, lo); char e[12], n[12]; snprintf(e, sizeof(e), "E%07ld", (long)lround(u.E)); snprintf(n, sizeof(n), "N%07ld", (long)lround(u.N));
     if (vicina && (ora / 2000) % 2) centrato("TROPPO VICINA " + String(dV) + "m!", 10, 1);
