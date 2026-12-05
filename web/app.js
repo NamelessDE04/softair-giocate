@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.03';
+  var VERSIONE = '1.04';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -2058,7 +2058,7 @@
     var b = BANCO, I = b.inj, box = el('div', 'bp'); app.appendChild(box);
     var reg = null, faz = (function () { try { return localStorage.getItem('bp-faz') || 'blu'; } catch (e) { return 'blu'; } })();
     var fase = 'pronto', target = null, tag = null, esito = null, attesa = null, scelto = null, controllo = null, timer = null;
-    var modo = 'uno', L = null, Bt = null, utenti = null, report = [], stopU = null, Rp = null, Rt = null;
+    var modo = 'menu', L = null, Bt = null, utenti = null, report = [], stopU = null, Rp = null, Rt = null, As = null;
     function ritiroDa() { var v = 0; try { v = +localStorage.getItem('ritiro-da') || 0; } catch (e) {} if (!v) { v = Date.now(); try { localStorage.setItem('ritiro-da', String(v)); } catch (e) {} } return v; }
     function ritiroGiro() {
       if (modo !== 'ritiro' || !b.via) return;
@@ -2091,8 +2091,10 @@
       reg = r.filter(function (x) { return x.id.charAt(0) !== '_'; });
       disegna();
     }
-    function tot(f) { return piano ? piano[f] : 0; }
-    function completa(f) { for (var n = 1; n <= tot(f); n++) if (!perNum(f, n)) return false; return true; }
+    // quanti tag per fazione: facoltativo. Senza, i numeri non hanno un tetto (si va avanti dal primo libero)
+    function maxN(f) { return diFaz(f).reduce(function (m, x) { return Math.max(m, x.n); }, 0); }
+    function tot(f) { return piano ? piano[f] : maxN(f) + 99; }
+    function completa(f) { if (!piano) return false; for (var n = 1; n <= tot(f); n++) if (!perNum(f, n)) return false; return true; }
     function sig(f, n) { return f === 'oggetto' ? (OGGETTI[n] || 'OGG ' + n) : (f === 'rossa' ? 'R' : 'B') + n; }
     function nomeF(f) { return f === 'oggetto' ? 'OGGETTO' : f === 'rossa' ? 'ROSSO' : 'BLU'; }
     function nomeP(f) { return f === 'rossa' ? 'ROSSI' : 'BLU'; }
@@ -2118,7 +2120,9 @@
         if (!tr || !tr.mac) { Rp.fase = 'nessuno'; return disegna(); }
         if (tr.altri > 0) { Rp.fase = 'troppi'; return disegna(); }
         var gr = perMac(tr.mac);
+        var soloOgg = Rp && Rp.soloOgg;
         Rp = { fase: 'scegli', tag: tr, f: tr.nostro ? tr.f : gr ? gr.f : faz, n: tr.nostro ? tr.n : gr ? gr.n : prossimo(faz) };
+        if (soloOgg) { Rp.soloOgg = true; if (Rp.f !== 'oggetto') { Rp.f = 'oggetto'; Rp.n = 1; } }
         return disegna();
       }
       if (attesa.tipo === 'rscrivi' && I.fatti.length > attesa.f) {
@@ -2203,7 +2207,7 @@
       }
       if (reg === null) { box.appendChild(grosso('', 'Carico il registro…')); return; }
       // 1b. quanti tag per fazione (una volta sola, si cambia con "Cambia numeri")
-      if (!piano || pianoEdit) {
+      if (pianoEdit) {
         var pc = grosso('', 'Quanti tag?', 'Scegli quanti tag per ogni fazione.'), val = { blu: piano ? piano.blu : 5, rossa: piano ? piano.rossa : 5 };
         ['blu', 'rossa'].forEach(function (f) {
           var r = el('div', 'bp-cont ' + f); r.appendChild(el('b', null, nomeF(f)));
@@ -2217,23 +2221,41 @@
           if (!val.blu && !val.rossa) { toast('Almeno un tag'); return; }
           regScrivi('_piano', { blu: val.blu, rossa: val.rossa, quando: Date.now(), da: S.stato().me.callsign || '' }).then(function () { pianoEdit = false; if (!val[faz]) faz = val.blu ? 'blu' : 'rossa'; }, errore);
         }));
-        if (pianoEdit) pc.appendChild(tasto('Annulla', 'link', function () { pianoEdit = false; disegna(); }));
+        pc.appendChild(tasto('Annulla', 'link', function () { pianoEdit = false; disegna(); }));
+        if (piano) pc.appendChild(tasto('Nessun limite', 'link', function () { regTogli('_piano').then(function () { piano = null; pianoEdit = false; disegna(); }, errore); }));
         box.appendChild(pc); return;
       }
+      if (modo === 'menu') {
+        var mn = grosso('', 'Cosa vuoi fare?', 'Iniettore collegato' + (b.versione ? ' (v' + b.versione + ')' : '') + ' · ' + reg.filter(function (x) { return x.f === 'blu'; }).length + ' blu, ' + reg.filter(function (x) { return x.f === 'rossa'; }).length + ' rossi, ' + reg.filter(function (x) { return x.f === 'oggetto'; }).length + ' oggetti nel registro');
+        [['PROGRAMMA TAG NUOVI', 'acc', function () { modo = 'uno'; fase = 'pronto'; }],
+         ['TANTI TAG INSIEME', '', function () { modo = 'lotto'; L = { fase: 'conta' }; }],
+         ['RIPROGRAMMA UN TAG', '', function () { modo = 'riprog'; Rp = { fase: 'leggi' }; }],
+         ['OGGETTI (valigetta, chiave, VIP)', '', function () { modo = 'riprog'; Rp = { fase: 'leggi', soloOgg: true }; }],
+         ['ASSEGNA I NOMI', '', function () { modo = 'assegna'; As = { fase: 'leggi' }; caricaUtenti(); }],
+         ['BATTERIE', '', function () { modo = 'batterie'; Bt = null; }],
+         ['RESTITUZIONE', '', function () { modo = 'ritiro'; Rt = { ascolto: false }; setTimeout(ritiroGiro, 0); }],
+         ['CONTROLLO FINALE', '', function () { modo = 'uno'; fase = 'pronto'; setTimeout(finale, 0); }]].forEach(function (x) {
+          mn.appendChild(tasto(x[0], x[1] + ' bp-menu', function () { x[2](); disegna(); }));
+        });
+        mn.appendChild(tasto(piano ? 'Quanti tag: ' + piano.blu + ' blu, ' + piano.rossa + ' rossi (cambia)' : 'Imposta quanti tag (facoltativo)', 'link', function () { pianoEdit = true; disegna(); }));
+        box.appendChild(mn); return;
+      }
       if (modo === 'riprog') { box.appendChild(tasto('← Indietro', 'link', indietro2)); disegnaRiprog(); return; }
+      if (modo === 'batterie' || modo === 'assegna' || modo === 'ritiro') { disegnaModo(); return; }
+      if (modo === 'uno') box.appendChild(tasto('← Menu', 'link', indietro2));
       if (!tot(faz) && tot(faz === 'blu' ? 'rossa' : 'blu')) faz = faz === 'blu' ? 'rossa' : 'blu';
       // 2. fazione
       var fz = el('div', 'bp-faz');
       ['blu', 'rossa'].forEach(function (f) {
         var x = el('button', 'bp-fz ' + f + (faz === f ? ' on' : '')); x.type = 'button';
-        x.appendChild(el('b', null, nomeF(f))); x.appendChild(el('small', null, (completa(f) && tot(f) ? '✓ ' : '') + diFaz(f).filter(function (r) { return r.n <= tot(f); }).length + ' / ' + tot(f)));
-        if (!tot(f)) x.disabled = true;
+        x.appendChild(el('b', null, nomeF(f))); x.appendChild(el('small', null, piano ? (completa(f) && tot(f) ? '✓ ' : '') + diFaz(f).filter(function (r) { return r.n <= tot(f); }).length + ' / ' + tot(f) : diFaz(f).length + ' fatti'));
+        if (piano && !tot(f)) x.disabled = true;
         x.onclick = function () { if (fase === 'scrivo' || fase === 'cerca' || (L && /scrivo|etichette|contando/.test(L.fase))) return; faz = f; scelto = null; try { localStorage.setItem('bp-faz', f); } catch (e) {} vai2('pronto'); };
         fz.appendChild(x);
       });
       box.appendChild(fz);
       // 3. numeri: pieni = fatti, quello col bordo = il prossimo
-      var nx = numero(), max = Math.max(tot(faz), diFaz(faz).reduce(function (m, x) { return Math.max(m, x.n); }, 0));
+      var nx = numero(), max = piano ? Math.max(tot(faz), maxN(faz)) : Math.max(nx, maxN(faz));
       var gr = el('div', 'bp-num ' + faz);
       for (var n = 1; n <= max; n++) (function (n) {
         var r = perNum(faz, n), x = el('button', 'bp-n' + (r ? ' fatto' : '') + (n === nx && !r ? ' prox' : '')); x.type = 'button';
@@ -2278,19 +2300,10 @@
         card.appendChild(tasto('RIPROVA', 'acc', cerca));
       }
       box.appendChild(card);
-      if (fase === 'pronto' || fase === 'fatto') {
-        var alt = el('div', 'bp-alt');
-        alt.appendChild(tasto('RIPROGRAMMA UN TAG', '', function () { modo = 'riprog'; Rp = { fase: 'leggi' }; disegna(); }));
-        alt.appendChild(tasto('TANTI TAG INSIEME', '', function () { modo = 'lotto'; L = { fase: 'conta' }; disegna(); }));
-        alt.appendChild(tasto('BATTERIE', '', function () { modo = 'batterie'; Bt = null; disegna(); }));
-        alt.appendChild(tasto('ASSEGNA AI GIOCATORI', '', function () { modo = 'assegna'; caricaUtenti(); disegna(); }));
-        alt.appendChild(tasto('RESTITUZIONE', '', function () { modo = 'ritiro'; Rt = { ascolto: false }; disegna(); ritiroGiro(); }));
-        box.appendChild(alt);
-      }
       // 5. controllo finale: quali tag si sentono davvero
       var fin = el('div', 'bp-fin');
       fin.appendChild(tasto('Controllo finale', '', finale));
-      fin.appendChild(tasto('Cambia numeri (' + tot('blu') + ' blu, ' + tot('rossa') + ' rossi)', 'link', function () { pianoEdit = true; disegna(); }));
+
       if (controllo) {
         if (controllo.attesa) fin.appendChild(el('p', 'hint', 'Metti tutti i tag vicino alla T-Beam… (circa 20 secondi, ascolto due volte)'));
         else {
@@ -2314,7 +2327,7 @@
     // ---------- modi: tanti tag insieme, batterie, assegnazione
     // numeri liberi: contano come liberi anche quelli dei tag che sto per riprogrammare
     function liberi(f, k, macs) { var r = [], n = 1; while (r.length < k && n <= tot(f)) { var g = perNum(f, n); if (!g || (macs && macs.indexOf(g.id) >= 0)) r.push(n); n++; } return r; }
-    function indietro2() { if (L && (L.fase === 'scrivo')) return; if (Rp && (Rp.fase === 'scrivo' || Rp.fase === 'leggo')) return; Rp = null; if (L && L.fase === 'etichette') bancoInvia('basta'); modo = 'uno'; L = null; fase = 'pronto'; disegna(); }
+    function indietro2() { if (L && (L.fase === 'scrivo')) return; if (Rp && (Rp.fase === 'scrivo' || Rp.fase === 'leggo')) return; Rp = null; if (L && L.fase === 'etichette') bancoInvia('basta'); modo = 'menu'; L = null; As = null; fase = 'pronto'; disegna(); }
     function stepper(val, min, max, onch) {
       var r = el('div', 'bp-step'), meno = bottone('−', 'bp-pm'), num = el('span', 'bp-val', String(val)), piu = bottone('+', 'bp-pm');
       meno.onclick = function () { if (val > min) { val--; num.textContent = val; onch(val); } };
@@ -2346,6 +2359,7 @@
     function okLista() { return L.lista.filter(function (x) { return x.stato === 'ok'; }); }
     function lampeggia() { var it = okLista()[L.e]; if (it) bancoInvia('lampeggia ' + it.mac + ' 40'); }
     function caricaUtenti() {
+      if (TOOL) { utenti = []; return; }
       if (stopU) return;
       stopU = S.ascoltaUtenti(function (u) {
         var me = S.stato().me || {};
@@ -2548,17 +2562,43 @@
         box.appendChild(card); return;
       }
       if (modo === 'assegna') {
-        card = grosso('', 'Chi ha quale tag', 'Scegli il giocatore per ogni tag.');
-        if (!utenti) card.appendChild(el('p', 'hint', 'Carico i giocatori…'));
-        else {
-          var lst = (reg || []).slice().sort(function (a, c) { return a.f === c.f ? a.n - c.n : a.f === 'blu' ? -1 : 1; });
-          var ass = lst.filter(function (x) { return x.uid; }).length;
-          card.appendChild(el('div', 'bp-esito ' + (ass === lst.length ? 'ok' : 'warn'), ass + ' su ' + lst.length + ' assegnati'));
-          lst.forEach(function (r) { var row = el('div', 'bp-ass ' + r.f); row.appendChild(el('b', null, sig(r.f, r.n))); row.appendChild(sceltaGioc(r)); card.appendChild(row); });
-          var conTag = {}; lst.forEach(function (r) { if (r.uid) conTag[r.uid] = 1; });
-          var senza = utenti.filter(function (u) { return !conTag[u.id]; });
-          if (senza.length) card.appendChild(el('p', 'bp-txt bp-pic', 'Senza tag: ' + senza.map(nomeG).join(', ')));
+        // ASSEGNA I NOMI: si leggono i tag vicini, poi uno alla volta: lampeggia, scrivo il nome, prossimo
+        var A = As || (As = { fase: 'leggi' });
+        if (A.fase === 'leggi') {
+          card = grosso('', 'Assegna i nomi', 'Metti i tag da assegnare vicino alla T-Beam (meno di 1 metro), accesi.');
+          card.appendChild(tasto(A.attesa ? 'ASCOLTO… (10 s)' : 'LEGGI I TAG VICINI', 'acc', function () { if (A.attesa) return; A.attesa = true; A.v = I.viciniT || 0; bancoInvia('elenco'); disegna(); }));
+          if (A.vuoto) card.appendChild(el('div', 'bp-esito warn', 'Non trovo tag programmati vicini. Avvicinali e riprova.'));
+        } else if (A.fase === 'nomi') {
+          var t = A.lista[A.i], g0 = perMac(t.mac) || {};
+          card = grosso(t.f, sig(t.f, t.n) + '  (' + (A.i + 1) + ' di ' + A.lista.length + ')', 'Il tag che lampeggia è questo. Scrivi il nome di chi lo prende.');
+          var inp = el('input'); inp.value = A.scritto != null ? A.scritto : (g0.gioc || ''); inp.placeholder = 'Callsign (es. FISHER)'; inp.maxLength = 24; inp.className = 'bp-nome'; inp.autocapitalize = 'characters';
+          inp.oninput = function () { A.scritto = inp.value; };
+          if (utenti && utenti.length) { var dl = el('datalist'); dl.id = 'bp-gioc'; utenti.forEach(function (u) { var o = el('option'); o.value = nomeG(u); dl.appendChild(o); }); card.appendChild(dl); inp.setAttribute('list', 'bp-gioc'); }
+          card.appendChild(inp);
+          var salvaNome = function (avanti) {
+            var nm = (inp.value || '').trim().toUpperCase().slice(0, 24), u = (utenti || []).filter(function (x) { return nomeG(x).toUpperCase() === nm; })[0];
+            var dati = { f: t.f, n: t.n, gioc: nm || null, uid: u ? u.id : null };
+            if (!g0.id) { dati.quando = Date.now(); dati.da = S.stato().me.callsign || ''; }
+            (nm || g0.gioc ? regScrivi(t.mac, dati, true) : Promise.resolve()).then(function () { if (nm) { A.fatti = (A.fatti || 0) + 1; toast(sig(t.f, t.n) + ' → ' + nm); } }, errore);
+            bancoInvia('basta'); A.scritto = null;
+            if (avanti) { A.i++; if (A.i >= A.lista.length) { A.fase = 'fine'; disegna(); return; } setTimeout(function () { bancoInvia('lampeggia ' + A.lista[A.i].mac + ' 60'); }, 700); }
+            disegna();
+          };
+          inp.onkeydown = function (e) { if (e.key === 'Enter') salvaNome(true); };
+          card.appendChild(tasto('SALVA E PROSSIMO', 'acc', function () { salvaNome(true); }));
+          var rr = el('div', 'riga2');
+          rr.appendChild(bottone('Salta', 'piccolo', function () { bancoInvia('basta'); A.scritto = null; A.i++; if (A.i >= A.lista.length) A.fase = 'fine'; else setTimeout(function () { bancoInvia('lampeggia ' + A.lista[A.i].mac + ' 60'); }, 700); disegna(); }));
+          rr.appendChild(bottone('Fallo lampeggiare di nuovo', 'piccolo', function () { bancoInvia('lampeggia ' + t.mac + ' 60'); }));
+          if (A.i > 0) rr.appendChild(bottone('← Precedente', 'piccolo', function () { bancoInvia('basta'); A.scritto = null; A.i--; setTimeout(function () { bancoInvia('lampeggia ' + A.lista[A.i].mac + ' 60'); }, 700); disegna(); }));
+          card.appendChild(rr);
+          setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
+        } else {
+          card = grosso('ok', 'Fatto', (A.fatti || 0) + ' nomi salvati su ' + A.lista.length + ' tag. Ricordati «👤 Invia i nomi» dall\'HQ.');
+          card.appendChild(tasto('ALTRI TAG', 'acc', function () { As = { fase: 'leggi' }; disegna(); }));
         }
+        // chi ha cosa (dal registro)
+        var conN = (reg || []).filter(function (x) { return x.gioc; }).sort(function (a, c) { return a.f === c.f ? a.n - c.n : a.f < c.f ? -1 : 1; });
+        if (conN.length) { var dd = el('details', 'bp-repi'); dd.appendChild(el('summary', null, 'Già assegnati (' + conN.length + ')')); conN.forEach(function (x) { dd.appendChild(el('div', 'bp-ass ' + x.f, sig(x.f, x.n) + ' · ' + x.gioc)); }); card.appendChild(dd); }
         box.appendChild(card); return;
       }
     }
@@ -2570,6 +2610,14 @@
         (I.vicini || []).forEach(function (v) { var x = controllo.somma[v.mac]; if (!x || (v.nostro && !x.nostro) || v.rssi > x.rssi) controllo.somma[v.mac] = Object.assign({}, v, x && x.nostro && !v.nostro ? { nostro: true, f: x.f, n: x.n } : {}); });
         if (controllo.giro < 2) { controllo.giro++; bancoInvia('elenco'); }
         else controllo = { v: Object.keys(controllo.somma).map(function (k) { return controllo.somma[k]; }), attesa: false };
+      }
+      if (modo === 'assegna' && As && As.attesa && (I.viciniT || 0) > (As.v || 0)) {
+        As.attesa = false;
+        var vv = (I.vicini || []).filter(function (v) { return v.nostro && (v.f === 'blu' || v.f === 'rossa') && v.n; });
+        var visti2 = {}; vv = vv.filter(function (v) { if (visti2[v.mac]) return false; visti2[v.mac] = 1; return true; });
+        vv.sort(function (a, c) { return a.f === c.f ? a.n - c.n : a.f === 'blu' ? -1 : 1; });
+        if (!vv.length) As.vuoto = true;
+        else { As = { fase: 'nomi', lista: vv, i: 0, fatti: 0 }; toast('Ne trovo ' + vv.length); setTimeout(function () { bancoInvia('lampeggia ' + vv[0].mac + ' 60'); }, 500); }
       }
       if (modo === 'ritiro' && Rt && Rt.ascolto && (I.viciniT || 0) > (Rt.v || 0)) {
         Rt.ascolto = false; var ora3 = Date.now(), da3 = ritiroDa();
