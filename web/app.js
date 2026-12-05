@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.05';
+  var VERSIONE = '1.06';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -2582,7 +2582,8 @@
             var nm = (inp.value || '').trim().toUpperCase().slice(0, 24), u = (utenti || []).filter(function (x) { return nomeG(x).toUpperCase() === nm; })[0];
             var dati = { f: t.f, n: t.n, gioc: nm || null, uid: u ? u.id : null };
             if (!g0.id) { dati.quando = Date.now(); dati.da = S.stato().me.callsign || ''; }
-            (nm || g0.gioc ? regScrivi(t.mac, dati, true) : Promise.resolve()).then(function () { if (nm) { A.fatti = (A.fatti || 0) + 1; toast(sig(t.f, t.n) + ' → ' + nm); } }, errore);
+            if (nm) A.fatti = (A.fatti || 0) + 1;   // si conta subito: il salvataggio arriva dopo, e l'ultimo tag restava fuori dal conto
+            (nm || g0.gioc ? regScrivi(t.mac, dati, true) : Promise.resolve()).then(function () { if (nm) toast(sig(t.f, t.n) + ' → ' + nm); }, function (e) { if (nm) A.fatti--; errore(e); });
             bancoInvia('basta'); A.scritto = null;
             if (avanti) { A.i++; if (A.i >= A.lista.length) { A.fase = 'fine'; disegna(); return; } setTimeout(function () { bancoInvia('lampeggia ' + A.lista[A.i].mac + ' 60'); }, 700); }
             disegna();
@@ -2601,7 +2602,7 @@
         }
         // chi ha cosa (dal registro)
         var conN = (reg || []).filter(function (x) { return x.gioc; }).sort(function (a, c) { return a.f === c.f ? a.n - c.n : a.f < c.f ? -1 : 1; });
-        if (conN.length) { var dd = el('details', 'bp-repi'); dd.appendChild(el('summary', null, 'Già assegnati (' + conN.length + ')')); conN.forEach(function (x) { dd.appendChild(el('div', 'bp-ass ' + x.f, sig(x.f, x.n) + ' · ' + x.gioc)); }); card.appendChild(dd); }
+        if (conN.length) { var dd = el('details', 'bp-repi'); dd.appendChild(el('summary', null, 'Già assegnati (' + conN.length + ')')); conN.forEach(function (x) { var rw = el('div', null, sig(x.f, x.n) + '  ·  ' + x.gioc); rw.style.cssText = 'padding:3px 0;text-align:left;font-weight:600;color:' + (x.f === 'blu' ? '#7fb2ff' : x.f === 'rossa' ? '#ff8a7a' : '#e8c66a'); dd.appendChild(rw); }); card.appendChild(dd); }
         box.appendChild(card); return;
       }
     }
