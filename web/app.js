@@ -3,9 +3,13 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.02';
+  var VERSIONE = '1.03';
   var S = window.S40, F = window.S40F;
-  var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
+  var TOOL = !!window.AC_TOOL;
+  // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
+  var ERRORI = [];
+  window.addEventListener('error', function (e) { ERRORI.push(new Date().toLocaleTimeString('it-IT') + ' ' + (e.message || e) + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno : '')); if (ERRORI.length > 20) ERRORI.shift(); });
+  window.addEventListener('unhandledrejection', function (e) { ERRORI.push(new Date().toLocaleTimeString('it-IT') + ' promessa: ' + ((e.reason && (e.reason.message || e.reason)) || '?')); if (ERRORI.length > 20) ERRORI.shift(); });   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
   var GIORNO = 86400000;
   var $ = function (id) { return document.getElementById(id); };
@@ -2165,6 +2169,23 @@
     function grosso(cls, titolo, testo) { var c = el('div', 'bp-card ' + cls); c.appendChild(el('div', 'bp-tit', titolo)); if (testo) c.appendChild(el('div', 'bp-txt', testo)); return c; }
     function tasto(t, cls, fn) { var x = bottone(t, 'bp-btn ' + (cls || ''), fn); return x; }
     function disegna() {
+      try { disegnaVero(); } catch (e) { ERRORI.push('disegna: ' + (e.message || e) + ' ' + String(e.stack || '').split('\n').slice(1, 3).join(' | ')); }
+      // pannello di debug, sempre in fondo
+      var dbg = el('details', 'bp-dbg'); dbg.appendChild(el('summary', null, '🐞 Debug (fai una foto o copia e mandalo a Claude)'));
+      var info = [
+        'app ' + VERSIONE + (TOOL ? ' OFFICINA' : ' web') + ' · ' + navigator.userAgent.replace(/.*Android/, 'Android').slice(0, 60),
+        'serial=' + !!navigator.serial + ' bt=' + !!navigator.bluetooth + ' via=' + (b.via || '-') + ' avvio=' + (b.avvio || '-') + ' fw=' + (b.versione || '-'),
+        'reg=' + (reg === null ? 'NULL' : reg.length) + ' piano=' + JSON.stringify(piano) + ' modo=' + modo + ' fase=' + fase + (attesa ? ' attesa=' + attesa.tipo : ''),
+        'inj: fatti=' + ((I.fatti || []).length) + ' seqV=' + (I.seqV || 0) + ' vicini=' + ((I.vicini || []).length) + ' viciniT=' + (I.viciniT ? Math.round((Date.now() - I.viciniT) / 1000) + 's fa' : '-') + ' vicino=' + (I.vicino ? (I.vicino.mac || '?') : '-'),
+        'ERRORI: ' + (ERRORI.length ? '' : 'nessuno')
+      ].concat(ERRORI.slice(-8)).concat(['ULTIME RIGHE:']).concat(b.righe.slice(-15));
+      var pre = el('pre', null, info.join('\n')); pre.style.cssText = 'white-space:pre-wrap;font-size:11px;max-height:40vh;overflow:auto';
+      dbg.appendChild(pre);
+      dbg.appendChild(bottone('Copia', 'mini', function () { try { navigator.clipboard.writeText(info.join('\n')).then(function () { toast('Copiato'); }); } catch (e) { toast('Non riesco a copiare: fai una foto'); } }));
+      if (box._dbgAperto) dbg.open = true; dbg.ontoggle = function () { box._dbgAperto = dbg.open; };
+      box.appendChild(dbg);
+    }
+    function disegnaVero() {
       box.innerHTML = '';
       // 1. collegamento
       if (!b.via) {
