@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.7.3"
+#define VERSIONE "1.8.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -92,7 +92,7 @@ void scrivi(const String &r1, const String &r2, const String &r3 = "", const Str
   oled.display();
 }
 String idTesto(uint16_t id) { char b[6]; snprintf(b, sizeof(b), "%04X", id); return String(b); }
-const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : "nessuna"; }
+const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : f == 3 ? "oggetto" : "nessuna"; }
 String jsonFaz(uint8_t f) { return f == 1 ? "\"blu\"" : f == 2 ? "\"rossa\"" : "null"; }
 
 // ---------------------------------------------------------------- spegnimento chiaro
@@ -451,9 +451,19 @@ uint8_t owner = 0, progF = 0; float prog = 0; bool contesa = false;
 uint8_t blu = 0, rossi = 0;
 uint32_t bipLungoFino = 0, testFino = 0;
 
+// ---- BASE (rigenerazione + puzzle): la stessa scatola fa da base di una fazione ("base blu" / "base rossa" / "base -")
+// Rigenerazione: un giocatore della fazione della base resta nell'area per "attesa" secondi -> bip lungo "VAI".
+// Puzzle: VALIGETTA (oggetto 1) + CHIAVE (oggetto 2) o VIP (oggetto 3) dentro la base per "puzzle" secondi -> VITTORIA.
+uint8_t base = 0; int attesaRig = 60, puzzleS = 20;
+struct Rig { uint8_t f; uint16_t n; uint32_t da, ultimo; bool fatto; };
+Rig rig[24]; int nRig = 0; uint16_t rinati = 0;
+bool oggQui[4] = { false, false, false, false }; uint32_t puzzleDa = 0; bool vittoria = false;
+const char *NOME_OGG[] = { "", "VALIGETTA", "CHIAVE", "VIP" };
+
 void salva() {
   pref.putInt("soglia", soglia); pref.putUInt("valido", validoMs); pref.putInt("tempo", tempoConq); pref.putInt("luce", luce);
   pref.putBool("muto", muto); pref.putBool("buzBasso", buzBasso);
+  pref.putUChar("base", base); pref.putInt("attesa", attesaRig); pref.putInt("puzzle", puzzleS);
 }
 
 // un tag sentito: segnale medio (si muove meno a ogni pacchetto) e ora dell'ultimo ascolto
@@ -476,7 +486,7 @@ class Ascolto : public NimBLEAdvertisedDeviceCallbacks {
     uint8_t u[16]; uint16_t major, minor;
     if (!trovaIbeacon(d->getPayload(), d->getPayloadLength(), u, major, minor)) return;
     if (memcmp(u, uuid, 16) != 0) return;
-    if (major != 1 && major != 2) return;    // 1 blu, 2 rossa
+    if (major != 1 && major != 2 && !(major == 3 && base)) return;    // 1 blu, 2 rossa, 3 oggetto (solo la base li guarda)
     registra(minor, (uint8_t)major, d->getRSSI());
   }
 };
@@ -488,7 +498,7 @@ void conta() {
   for (int i = 0; i < nTag; i++) {
     Tag &t = tags[i];
     if (ora - t.visto > 5 * validoMs) { tags[i] = tags[nTag - 1]; nTag--; i--; continue; }
-    if (ora - t.visto < validoMs && t.rssi >= soglia && !morto(t.major, t.minor)) { if (t.major == 1) b++; else r++; }
+    if (ora - t.visto < validoMs && t.rssi >= soglia && !morto(t.major, t.minor)) { if (t.major == 1) b++; else if (t.major == 2) r++; }
   }
   portEXIT_CRITICAL(&muxTag);
   blu = b; rossi = r;
@@ -514,6 +524,40 @@ void passoConquista(float dt) {
   }
 }
 
+void passoBase() {
+  conta();
+  uint32_t ora = millis(); bool qui[4] = { false, false, false, false };
+  struct V { uint8_t f; uint16_t n; } dentro[MAX_TAG]; int nd = 0;
+  portENTER_CRITICAL(&muxTag);
+  for (int i = 0; i < nTag; i++) {
+    Tag &t = tags[i]; if (ora - t.visto >= validoMs || t.rssi < soglia) continue;
+    if (t.major == 3 && t.minor >= 1 && t.minor <= 3) qui[t.minor] = true;
+    else if (t.major == base && nd < MAX_TAG) dentro[nd++] = { t.major, t.minor };
+  }
+  portEXIT_CRITICAL(&muxTag);
+  // rigenerazione
+  for (int k = 0; k < nd; k++) {
+    int i = 0; for (; i < nRig; i++) if (rig[i].f == dentro[k].f && rig[i].n == dentro[k].n) break;
+    if (i == nRig) { if (nRig >= 24) continue; rig[nRig++] = { dentro[k].f, dentro[k].n, ora, ora, false }; urgente = true; }
+    else rig[i].ultimo = ora;
+  }
+  for (int i = 0; i < nRig; i++) {
+    if (ora - rig[i].ultimo > 3000) { rig[i] = rig[nRig - 1]; nRig--; i--; continue; }   // uscito dalla base: si ricomincia
+    if (!rig[i].fatto && ora - rig[i].da >= (uint32_t)attesaRig * 1000UL) { rig[i].fatto = true; rinati++; bipLungoFino = ora + 1200; urgente = true; Serial.printf("RIGENERATO %c%u\n", rig[i].f == 1 ? 'B' : 'R', rig[i].n); }
+  }
+  // puzzle
+  bool cambiato = false; for (int i = 1; i <= 3; i++) if (oggQui[i] != qui[i]) { oggQui[i] = qui[i]; cambiato = true; }
+  if (cambiato) urgente = true;
+  bool ok = oggQui[1] && (oggQui[2] || oggQui[3]);
+  if (!vittoria) {
+    if (ok) { if (!puzzleDa) puzzleDa = ora ? ora : 1; if (ora - puzzleDa >= (uint32_t)puzzleS * 1000UL) { vittoria = true; urgente = true; Serial.printf("VITTORIA %s\n", nomeFaz(base)); } }
+    else puzzleDa = 0;
+  }
+  owner = base; progF = 0; prog = 0; contesa = false;
+}
+int puzzlePct() { return vittoria ? 100 : puzzleDa ? constrain((int)((millis() - puzzleDa) / 10 / max(1, puzzleS)), 0, 99) : 0; }
+int inAttesa() { int k = 0; for (int i = 0; i < nRig; i++) if (!rig[i].fatto) k++; return k; }
+
 uint32_t coloreDi(uint8_t f, int lum) {
   if (f == 1) return led.Color(0, lum / 4, lum);
   if (f == 2) return led.Color(lum, 0, 0);
@@ -531,6 +575,13 @@ void disegnaLuce() {
     for (int i = 0; i < NUM_LED; i++) led.setPixelColor(i, on ? c : 0);
     led.show();
     digitalWrite(PIN_LED_ROSSO, on); digitalWrite(PIN_LED_BLU, on);
+    return;
+  }
+  if (base && ora >= testFino) {
+    bool v = vittoria && (ora / 150) % 2, att = inAttesa() && (ora / 600) % 2;
+    for (int i = 0; i < NUM_LED; i++) led.setPixelColor(i, vittoria ? (v ? coloreDi(base, 255) : led.Color(255, 255, 255)) : coloreDi(base, att ? 40 : 255));
+    led.show();
+    bool on = vittoria ? v : !att; digitalWrite(PIN_LED_ROSSO, base == 2 && on); digitalWrite(PIN_LED_BLU, base == 1 && on);
     return;
   }
   if (ora < testFino) {
@@ -567,6 +618,8 @@ void suona() {
     else on = (d % 1000) < 450 && ((d % 1000) / 150) % 2 == 0;           // tre bip al secondo
   }
   else if (ora < bipLungoFino || ora < testFino) on = (ora < bipLungoFino) || ((ora / 250) % 2);
+  else if (base && vittoria) on = (ora % 1000) < 600;                    // vittoria: sirena
+  else if (base && puzzleDa) on = (ora % 2000) < 60;                     // puzzle completo, si aspetta: un bip ogni 2 s
   else if (contesa) on = (ora % 300) < 80;
   else if (progF && prog > 0) { uint32_t per = 1000 - (uint32_t)(600 * min(1.0f, prog / tempoConq)); on = (ora % per) < 80; }
   if (muto && ora >= testFino) on = false;
@@ -586,7 +639,9 @@ String jsonStato() {
     s += b; primo = false;
   }
   portEXIT_CRITICAL(&muxTag);
-  return s + "]}";
+  s += "]";
+  if (base) s += ",\"base\":\"" + String(nomeFaz(base)) + "\",\"attesa\":" + String(inAttesa()) + ",\"rinati\":" + String(rinati) + ",\"puzzle\":" + String(puzzlePct()) + ",\"vitt\":" + (vittoria ? "true" : "false");
+  return s + "}";
 }
 
 void invia() {
@@ -612,6 +667,7 @@ void invia() {
   memcpy(p + 10, &lat, 4); memcpy(p + 14, &lon, 4);
   p[18] = owner; p[19] = progF; p[20] = (uint8_t)constrain((int)(100 * prog / tempoConq), 0, 100); p[21] = (contesa ? 1 : 0) | (posFissa() ? 2 : 0) | (spostata() ? 4 : 0);   // bit: contesa, posizione fissa, spostata
   p[22] = (uint8_t)(int8_t)soglia; p[23] = tempoConq >> 8; p[24] = tempoConq & 0xFF;
+  if (base) { p[7] = inAttesa(); p[8] = min<int>(rinati, 255); p[20] = puzzlePct(); p[21] |= 8 | (vittoria ? 16 : 0); p[23] = attesaRig >> 8; p[24] = attesaRig & 0xFF; }
   int st = trasmetti(p, TESTA + 4 * n);
   Serial.printf("[%s] invio #%u: blu %u, rossi %u, tag sentiti %u, area %s, GPS %s, batteria %s -> %s\n",
                 idTesto(mioId).c_str(), seq, blu, rossi, n, nomeFaz(owner), gpsTesto().c_str(),
@@ -645,6 +701,29 @@ void aggiornaDisplay() {
     oled.display(); return;
   }
   oled.setTextColor(SSD1306_WHITE);
+  if (base) {
+    String tit = String("BASE ") + (base == 1 ? "BLU" : "ROSSA");
+    if (vittoria) {
+      bool inv = (ora / 400) % 2; if (inv) oled.fillRect(0, 0, 128, 64, SSD1306_WHITE); oled.setTextColor(inv ? SSD1306_BLACK : SSD1306_WHITE);
+      centrato(tit, 2, 1); centrato("VITTORIA", 20, 2); centrato("missione compiuta", 44, 1); oled.display(); return;
+    }
+    centrato(tit, 0, 1);
+    // chi aspetta di rientrare (fino a 3) e chi può andare
+    int y = 11, mostrati = 0;
+    for (int i = 0; i < nRig && mostrati < 3; i++) {
+      String t = String(rig[i].f == 1 ? "B" : "R") + String(rig[i].n) + "  ";
+      if (rig[i].fatto) t += "VAI!";
+      else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; char b[8]; snprintf(b, sizeof(b), "%d:%02d", r / 60, r % 60); t += b; }
+      centrato(t, y, rig[i].fatto ? 1 : 1); y += 10; mostrati++;
+    }
+    if (!nRig) centrato("rigenerazione: " + String(attesaRig) + " s", 20, 1);
+    // puzzle
+    String pz = String(oggQui[1] ? "VAL+" : "val ") + (oggQui[2] ? "CHI+" : "chi ") + (oggQui[3] ? "VIP+" : "vip ");
+    if (puzzleDa) pz = "PUZZLE " + String(puzzlePct()) + "%";
+    centrato(pz, 44, 1);
+    iconaBatt(0, 56); if (muto) { oled.setCursor(128 - 24, 56); oled.print("MUTO"); }
+    oled.display(); return;
+  }
   uint16_t chiV = 0; int dV = piuVicina(chiV); bool vicina = dV >= 0 && dV < DIST_MIN;
   if (ora < posFino && !blu && !rossi && !progF && !contesa) {
     // POSIZIONE: UTM grande (come la legge il Garmin), sotto i gradi o l'avviso di distanza
@@ -707,6 +786,10 @@ String comando(String c) {
   if (k == "muto") { muto = v.length() ? v.toInt() != 0 : !muto; salva(); return muto ? "cicalino muto" : "cicalino attivo"; }
   if (k == "buzzer") { buzBasso = !buzBasso; salva(); return String("cicalino ") + (buzBasso ? "attivo col segnale basso" : "attivo col segnale alto"); }
   if (k == "uscita" && v.length()) { validoMs = constrain(v.toInt(), 2, 60) * 1000UL; salva(); return "un tag non sentito per " + String(validoMs / 1000) + " s esce dall'area"; }
+  if (k == "base") { base = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0; owner = base; prog = 0; progF = 0; nRig = 0; vittoria = false; puzzleDa = 0; rinati = 0; salva(); ultimoInvio = 0; return base ? String("BASE ") + nomeFaz(base) + ": rigenerazione " + String(attesaRig) + " s, puzzle " + String(puzzleS) + " s" : String("torna bandiera"); }
+  if (k == "attesa" && v.length()) { attesaRig = constrain(v.toInt(), 5, 600); salva(); return "rigenerazione dopo " + String(attesaRig) + " s nella base"; }
+  if (k == "puzzle" && v.length()) { puzzleS = constrain(v.toInt(), 0, 300); salva(); return "puzzle: oggetti nella base per " + String(puzzleS) + " s"; }
+  if (k == "reset" && base) { nRig = 0; vittoria = false; puzzleDa = 0; rinati = 0; ultimoInvio = 0; return "base azzerata"; }
   if (k == "reset") { owner = 0; prog = 0; progF = 0; ultimoInvio = 0; return "area neutra"; }
   if (k == "fazione") { owner = constrain(v.toInt(), 0, 2); prog = 0; progF = 0; ultimoInvio = 0; return String("area ai ") + nomeFaz(owner); }
   if (k == "test") { testFino = millis() + 4000; return "prova luce e cicalino per 4 s"; }
@@ -732,6 +815,7 @@ String comando(String c) {
     colpoDist = max(0, d); colpoTipo = d <= let ? 1 : d <= vic ? 2 : 3; colpoDa = millis(); urgente = true;
     return colpoTipo == 1 ? "MORTAIO: bandiera COLPITA (" + String(colpoDist) + " m)" : colpoTipo == 2 ? "mortaio: colpi vicini a " + String(colpoDist) + " m" : "mortaio: colpo lontano (" + String(colpoDist) + " m), nessun effetto";
   }
+  if (k == "info" && base) return String("BASE ") + nomeFaz(base) + " " + idTesto(mioId) + " v" + VERSIONE + " soglia " + String(soglia) + " attesa " + String(attesaRig) + " puzzle " + String(puzzleS) + " rinati " + String(rinati) + (vittoria ? " VITTORIA" : "");
   if (k == "info") return "bandiera " + idTesto(mioId) + " v" + VERSIONE + " soglia " + String(soglia) + " tempo " + String(tempoConq) + " luce " + String(luce) +
                           (muto ? " muto" : "") + (buzBasso ? " buzzer-basso" : "") + " area " + nomeFaz(owner) + " tag " + String(nTag);
   if (k == "riavvia") { delay(200); ESP.restart(); }
@@ -775,6 +859,7 @@ void setup() {
   pref.begin("ac", false);
   validoMs = pref.getUInt("valido", 8000);
   soglia = pref.getInt("soglia", SOGLIA_RSSI); tempoConq = pref.getInt("tempo", CONQUISTA_S); luce = pref.getInt("luce", LUCE);
+  base = pref.getUChar("base", 0); attesaRig = pref.getInt("attesa", 60); puzzleS = pref.getInt("puzzle", 20); owner = base;
   muto = pref.getBool("muto", false); buzBasso = pref.getBool("buzBasso", BUZZER_BASSO);
   chatRipete = true;   // le bandiere fanno da ripetitori per la chat dei team leader
   avvisoSpegni = [](int k) {
@@ -825,7 +910,7 @@ void loop() {
   }
   static uint32_t ultimoPasso = millis(), ultimoDisp = 0;
   // conteggio ogni secondo (prima solo a ogni invio, ogni 20 s: per questo l'uscita dall'area era lenta)
-  if (millis() - ultimoPasso >= 1000) { conta(); passoConquista((millis() - ultimoPasso) / 1000.0f); ultimoPasso = millis(); }
+  if (millis() - ultimoPasso >= 1000) { if (base) passoBase(); else { conta(); passoConquista((millis() - ultimoPasso) / 1000.0f); } ultimoPasso = millis(); }
   if (millis() - ultimoDisp >= 1000) { ultimoDisp = millis(); aggiornaDisplay(); }
   // un po' di casualità sul ritmo, così due bandiere non trasmettono sempre insieme
   static uint32_t attesa = INVIO_MS;
@@ -1131,10 +1216,16 @@ void loop() {
            idTesto(id).c_str(), p[5], p[7], p[8], jsonFaz(p[18]).c_str(), jsonFaz(p[19]).c_str(), p[20], (p[21] & 1) ? "true" : "false",
            (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, (p[21] & 2) ? "true" : "false", (p[21] & 4) ? "true" : "false", rs, sn);
   String out = h;
+  if (p[21] & 8) {   // è una BASE (rigenerazione + puzzle): stessa forma, altri campi
+    char hb[220];
+    snprintf(hb, sizeof(hb), "{\"base\":\"%s\",\"f\":%s,\"seq\":%u,\"attesa\":%u,\"rinati\":%u,\"puzzle\":%u,\"vitt\":%s,\"soglia\":%d,\"tempoRig\":%u,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"rssiLora\":%.0f,\"tag\":[",
+             idTesto(id).c_str(), jsonFaz(p[18]).c_str(), p[5], p[7], p[8], p[20], (p[21] & 16) ? "true" : "false", (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, rs);
+    out = hb;
+  }
   int n = min((int)p[9], (int)((len - TESTA) / 4));
   for (int k = 0; k < n; k++) {
     uint8_t *q = p + TESTA + 4 * k; char t[60];
-    snprintf(t, sizeof(t), "%s{\"n\":%u,\"f\":\"%s\",\"rssi\":%d%s}", k ? "," : "", (q[0] << 8) | q[1], (q[2] & 0x7F) == 1 ? "blu" : "rossa", (int8_t)q[3], (q[2] & 0x80) ? ",\"m\":1" : "");
+    snprintf(t, sizeof(t), "%s{\"n\":%u,\"f\":\"%s\",\"rssi\":%d%s}", k ? "," : "", (q[0] << 8) | q[1], nomeFaz(q[2] & 0x7F), (int8_t)q[3], (q[2] & 0x80) ? ",\"m\":1" : "");
     out += t;
   }
   esci(out + "]}");
@@ -1864,7 +1955,7 @@ void comando(String c) {
   c.trim(); String low = c; low.toLowerCase();
   int sp = low.indexOf(' '); String k = sp < 0 ? low : low.substring(0, sp), v = sp < 0 ? "" : c.substring(sp + 1); v.trim();
   String vl = v; vl.toLowerCase();
-  auto faz = [](const String &s) -> uint8_t { return (s.startsWith("r") || s.startsWith("2")) ? 2 : 1; };
+  auto faz = [](const String &s) -> uint8_t { return (s.startsWith("o") || s.startsWith("3")) ? 3 : (s.startsWith("r") || s.startsWith("2")) ? 2 : 1; };
   if (k == "auto" && v.length()) {
     int s2 = vl.indexOf(' '); autoFaz = faz(vl); autoNum = s2 > 0 ? constrain(vl.substring(s2 + 1).toInt(), 1, 999) : 1; autoOn = true; nFatti = 0;
     stato = "Avvicina un tag"; Out.printf("Modo automatico: %s dal numero %u. Avvicina un tag alla volta all'iniettore.\n", nomeFaz(autoFaz), autoNum);

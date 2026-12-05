@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.87';
+  var VERSIONE = '0.88';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -1418,7 +1418,22 @@
   var NUS = { s: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', rx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', tx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e' };
   var BANCO = { via: null, porta: null, lettore: null, scrittore: null, dev: null, rx: null, righe: [], band: {}, hq: null, tag: null, cb: null,
     cid: null, cm: null, mappa: {}, attivo: false, ultimoPt: {}, scritti: 0, storia: [], visto: {}, avvio: null,
-    inj: { fatti: [], auto: null, vicini: null, info: null }, pat: {}, patCfg: {} };
+    inj: { fatti: [], auto: null, vicini: null, info: null }, pat: {}, patCfg: {}, basi: {} };
+  // una BASE (rigenerazione + puzzle): dall'HQ {"base":"ID","f":"blu"...}, dal cavo {"bandiera":"ID","base":"blu"...}
+  var OGGETTI = ['', 'VALIGETTA', 'CHIAVE', 'VIP'];
+  function baseArriva(j) {
+    var id = j.bandiera || j.base, f = j.bandiera ? j.base : j.f, prima = BANCO.basi[id];
+    var x = { id: id, f: f, attesa: j.attesa || 0, rinati: j.rinati || 0, puzzle: j.puzzle || 0, vitt: !!j.vitt, tag: j.tag || [], batt: j.batt, soglia: j.soglia, tempoRig: j.tempoRig, _t: j._t || Date.now() };
+    x.ogg = x.tag.filter(function (t) { return t.f === 'oggetto' && t.rssi >= x.soglia; }).map(function (t) { return OGGETTI[t.n] || ('OGG ' + t.n); });
+    BANCO.basi[id] = x; delete BANCO.band[id];
+    if (j.bandiera) BANCO.avvio = 'BANDIERA';
+    if (x.vitt && !(prima && prima.vitt)) {
+      var chi = f === 'blu' ? 'BLU' : 'ROSSI';
+      BANCO.storia.push({ t: Date.now(), testo: 'VITTORIA dei ' + chi + ': puzzle completato nella base ' + id });
+      toast('🏆 VITTORIA dei ' + chi + '! (' + x.ogg.join(' + ') + ' nella base)'); try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch (e) {}
+    }
+    if (prima && x.rinati > prima.rinati) BANCO.storia.push({ t: Date.now(), testo: 'Base ' + (f === 'blu' ? 'BLU' : 'ROSSA') + ': rigenerati ' + x.rinati });
+  }
   try { BANCO.patCfg = JSON.parse(localStorage.getItem('ac-pattuglie') || '{}') || {}; } catch (e) {}
   function bancoRiga(s, da) {
     s = String(s).replace(/\s+$/, ''); if (!s) return;
@@ -1428,7 +1443,8 @@
     if (s.charAt(0) === '{') {
       try {
         var j = JSON.parse(s); j._t = Date.now();
-        if (j.bandiera) { bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
+        if (j.base) baseArriva(j);
+        else if (j.bandiera) { bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
         else if (j.pat) { BANCO.avvio = 'LORA'; chatIo(j); }   // prima degli altri: lo stato del LoRa ha anche il campo "vicini"
         else if (j.avvio) { BANCO.avvio = j.avvio === 'PATTUGLIA' ? 'LORA' : j.avvio; BANCO.versione = j.versione; }
         else if (j.iniettore) { BANCO.avvio = 'INIETTORE'; if (j.iniettore === 'ok' || j.iniettore === 'errore') BANCO.inj.fatti.unshift(j); else if (j.iniettore === 'info') BANCO.inj.info = j; }
@@ -1646,7 +1662,7 @@
     return k;
   }
   // un dispositivo nuovo collegato: dimentico chi c'era prima (ruolo, bandiere, HQ, tag, LoRa)
-  function bancoAzzera() { BANCO.avvio = null; BANCO.versione = null; BANCO.hq = null; BANCO.tag = null; BANCO.band = {}; BANCO.pat = {}; BANCO.hqtag = null; CHAT.io = null; }
+  function bancoAzzera() { BANCO.avvio = null; BANCO.versione = null; BANCO.hq = null; BANCO.tag = null; BANCO.band = {}; BANCO.basi = {}; BANCO.pat = {}; BANCO.hqtag = null; CHAT.io = null; }
   function bancoLinee() { var buf = ''; return function (pezzo) { buf += pezzo; var i; while ((i = buf.indexOf('\n')) >= 0) { bancoRiga(buf.slice(0, i)); buf = buf.slice(i + 1); } if (buf.length > 40000) { bancoRiga(buf); buf = ''; } }; }
   function bancoScollega() {
     var b = BANCO;
@@ -1989,8 +2005,8 @@
     }
     function tot(f) { return piano ? piano[f] : 0; }
     function completa(f) { for (var n = 1; n <= tot(f); n++) if (!perNum(f, n)) return false; return true; }
-    function sig(f, n) { return (f === 'rossa' ? 'R' : 'B') + n; }
-    function nomeF(f) { return f === 'rossa' ? 'ROSSO' : 'BLU'; }
+    function sig(f, n) { return f === 'oggetto' ? (OGGETTI[n] || 'OGG ' + n) : (f === 'rossa' ? 'R' : 'B') + n; }
+    function nomeF(f) { return f === 'oggetto' ? 'OGGETTO' : f === 'rossa' ? 'ROSSO' : 'BLU'; }
     function nomeP(f) { return f === 'rossa' ? 'ROSSI' : 'BLU'; }
     function diFaz(f) { return (reg || []).filter(function (x) { return x.f === f; }); }
     function perMac(mac) { return (reg || []).filter(function (x) { return x.id === mac; })[0]; }
@@ -2301,7 +2317,8 @@
         var t = Rp.tag, g = perMac(t.mac), ora = t.nostro ? sig(t.f, t.n) : g ? sig(g.f, g.n) : null;
         card = grosso(Rp.f, ora ? 'Questo è ' + ora : 'Tag nuovo', (t.nome || '') + ' · ' + t.mac + (g && g.gioc ? ' · ce l\'ha ' + g.gioc : ''));
         var fzr = el('div', 'bp-faz');
-        ['blu', 'rossa'].forEach(function (f) { var x = el('button', 'bp-fz ' + f + (Rp.f === f ? ' on' : '')); x.type = 'button'; x.appendChild(el('b', null, nomeF(f))); x.onclick = function () { Rp.f = f; disegna(); }; fzr.appendChild(x); });
+        ['blu', 'rossa', 'oggetto'].forEach(function (f) { var x = el('button', 'bp-fz ' + f + (Rp.f === f ? ' on' : '')); x.type = 'button'; x.appendChild(el('b', null, nomeF(f))); x.onclick = function () { Rp.f = f; if (f === 'oggetto' && Rp.n > 3) Rp.n = 1; disegna(); }; fzr.appendChild(x); });
+        if (Rp.f === 'oggetto') card.appendChild(el('div', 'bp-txt', 'Oggetti del puzzle: 1 = VALIGETTA · 2 = CHIAVE · 3 = VIP (lo porta una persona). Lo vedono solo le basi.'));
         card.appendChild(el('div', 'bp-txt bp-pic', 'Diventa:')); card.appendChild(fzr);
         card.appendChild(stepper(Rp.n, 1, 99, function (v) { Rp.n = v; var a2 = perNum(Rp.f, v); avv.textContent = a2 && a2.id !== t.mac ? '⚠ ' + sig(Rp.f, v) + ' nel registro è un altro tag: lo sostituisci' : ''; }));
         var a0 = perNum(Rp.f, Rp.n), avv = el('div', 'bp-txt', a0 && a0.id !== t.mac ? '⚠ ' + sig(Rp.f, Rp.n) + ' nel registro è un altro tag: lo sostituisci' : ''); card.appendChild(avv);
@@ -2741,11 +2758,25 @@
         if (v) v.ridisegna();
       });
     }));
+    function disegnaBasi() {
+      Object.keys(b.basi).sort().forEach(function (id) {
+        var x = b.basi[id], r = el('div', 'carta lab-riga'), now = Date.now();
+        r.appendChild(el('b', null, (x.vitt ? '🏆 ' : '⛺ ') + 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + ' · ' + id + (x.vitt ? ' · VITTORIA' : '')));
+        r.appendChild(el('small', null, 'Rigenerati ' + x.rinati + ' · in attesa ' + x.attesa + ' · attesa ' + x.tempoRig + ' s · soglia ' + x.soglia + ' · batteria ' + (x.batt === 255 ? 'USB' : x.batt + '%') + ' · ' + Math.round((now - x._t) / 1000) + ' s fa'));
+        r.appendChild(el('small', null, 'Oggetti nella base: ' + (x.ogg.length ? x.ogg.join(', ') : 'nessuno') + (x.puzzle && !x.vitt ? ' · puzzle ' + x.puzzle + '%' : '')));
+        var r2 = el('div', 'riga2');
+        [30, 60, 90].forEach(function (s2) { r2.appendChild(bottone('Attesa ' + s2 + ' s', 'piccolo' + (x.tempoRig === s2 ? ' accent' : ''), function () { bancoInvia('cmd ' + id + ' attesa ' + s2); toast('Rigenerazione dopo ' + s2 + ' s'); })); });
+        r2.appendChild(bottone('Azzera base', 'piccolo', function () { if (confirm('Azzero la base ' + id + ' (vittoria, conteggi)?')) bancoInvia('cmd ' + id + ' reset'); }));
+        r2.appendChild(bottone('Torna bandiera', 'piccolo', function () { bancoInvia('cmd ' + id + ' base -'); delete b.basi[id]; toast(id + ' torna bandiera'); }));
+        r.appendChild(r2); lista.appendChild(r);
+      });
+    }
     function disegnaLista() {
       var ids = Object.keys(b.band).sort(), now = Date.now();
       stato.textContent = b.via ? 'Collegato via ' + b.via + (b.avvio ? ' · ' + b.avvio : '') + ' · bandiere: ' + ids.length + (b.hq && b.hq.lat ? ' · HQ col GPS' : '') : 'Non collegato';
       stato.className = 'banco-stato' + (b.via ? ' ok' : '');
       lista.innerHTML = '';
+      disegnaBasi();
       ids.forEach(function (id) {
         var j = b.band[id], p = posDi(id), r = el('div', 'carta lab-riga');
         var col = j.owner === 'blu' ? 'BLU' : j.owner === 'rossa' ? 'ROSSI' : 'NEUTRA';
@@ -2756,6 +2787,8 @@
         r2.appendChild(bottone('📍 Mettila qui', 'piccolo', function () { scegli('Tocca dove si trova la bandiera ' + id, function (pt) { LS.pos[cid + '/' + id] = { lat: pt.lat, lon: pt.lon }; salva(); if (v) v.ridisegna(); disegnaLista(); }); }));
         r2.appendChild(bottone('🔊 Prova', 'piccolo', function () { bancoInvia('cmd ' + id + ' test'); toast('Comando mandato: la bandiera lampeggia e suona'); }));
         r2.appendChild(bottone('Coordinate 20 min', 'piccolo', function () { bancoInvia('cmd ' + id + ' posizione 20'); toast('Sul display della bandiera per 20 minuti'); }));
+        r2.appendChild(bottone('⛺ Base BLU', 'piccolo', function () { if (confirm(id + ' diventa la BASE BLU (rigenerazione + puzzle)?')) { bancoInvia('cmd ' + id + ' base blu'); delete b.band[id]; } }));
+        r2.appendChild(bottone('⛺ Base ROSSA', 'piccolo', function () { if (confirm(id + ' diventa la BASE ROSSA (rigenerazione + puzzle)?')) { bancoInvia('cmd ' + id + ' base rossa'); delete b.band[id]; } }));
         LS.muto = LS.muto || {};
         r2.appendChild(bottone(LS.muto[id] ? '🔔 Riattiva suono' : '🔇 Silenzia', 'piccolo' + (LS.muto[id] ? ' accent' : ''), function () {
           var m = !LS.muto[id]; LS.muto[id] = m; salva(); bancoInvia('cmd ' + id + ' muto ' + (m ? 1 : 0));

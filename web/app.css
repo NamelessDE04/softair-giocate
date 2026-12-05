@@ -828,6 +828,7 @@ main > .btn.big { margin-bottom: 6px; }
 .bp-fz { border: 3px solid var(--linea); border-radius: 14px; padding: 12px; background: var(--pan); color: var(--ink); cursor: pointer; display: flex; flex-direction: column; align-items: center; }
 .bp-fz b { font-family: var(--tit); font-size: 30px; } .bp-fz small { font-size: 16px; color: var(--muto); }
 .bp-fz.blu.on { background: #2f7fd6; border-color: #6fb0ff; } .bp-fz.rossa.on { background: #d23a2c; border-color: #ff7b6e; }
+.bp-fz.oggetto.on { background: #b8860b; border-color: #ffd23f; } .bp-faz { flex-wrap: wrap; }
 .bp-fz.on small { color: #fff; }
 .bp-num { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .bp-n { font-family: var(--tit); font-size: 22px; padding: 10px 0; border-radius: 10px; border: 2px dashed var(--linea); background: none; color: var(--muto); cursor: pointer; }
