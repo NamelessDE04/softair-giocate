@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.86';
+  var VERSIONE = '0.87';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -98,7 +98,7 @@
     app.innerHTML = ''; window.scrollTo(0, 0);
     $('pieno').hidden = true; $('pieno').innerHTML = '';
     document.body.classList.remove('a-pieno');
-    var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
+    var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
     (r || home)(c.p);
   }
   function aPieno() { document.body.classList.add('a-pieno'); var p = $('pieno'); p.hidden = false; p.innerHTML = ''; return p; }
@@ -343,6 +343,14 @@
           k3.appendChild(bottone('Salva sul LoRa', 'accent', function () { bancoInvia('chi ' + fz2.value + ' ' + nm.value.trim().toUpperCase()); toast('Salvato sul LoRa'); }));
         }
         // lista a mano: solo per prove
+        // il LoRa fa anche da tag del caposquadra: così non serve il beacon
+        var tgr = el('div', 'riga2'), tgf = select([['r', 'ROSSO'], ['b', 'BLU']], (io.mioTag || (io.f === 'blu' ? 'b' : 'r'))[0]), tgn = el('input');
+        tgn.type = 'number'; tgn.inputMode = 'numeric'; tgn.min = 1; tgn.max = 999; tgn.style.width = '5em'; tgn.value = io.mioTag ? io.mioTag.slice(1) : ''; tgn.placeholder = 'n°';
+        tgr.appendChild(tgf); tgr.appendChild(tgn);
+        tgr.appendChild(bottone('Fai da tag', 'piccolo', function () { var n = parseInt(tgn.value, 10); if (!(n > 0)) { toast('Scrivi il numero del tag'); return; } bancoInvia('tag ' + tgf.value + n); toast('Il LoRa ora è il tag ' + (tgf.value === 'b' ? 'BLU ' : 'ROSSO ') + n); }));
+        if (io.mioTag) tgr.appendChild(bottone('Togli', 'piccolo', function () { bancoInvia('tag -'); toast('Il LoRa non fa più da tag'); }));
+        k3.appendChild(campoForm('Il LoRa fa anche da tag del caposquadra', tgr));
+        k3.appendChild(el('small', 'hint', io.mioTag ? 'Adesso è il tag ' + io.mioTag.toUpperCase() + ' (potenza ' + io.tagPot + ' dBm): le bandiere contano il caposquadra, il beacon non serve. Usa un numero che nessun tag vero ha.' : 'Spento: il caposquadra, per essere contato dalle bandiere, deve avere un beacon.'));
         var dm = el('details'); dm.appendChild(el('summary', null, 'Lista dei tag a mano (prove)'));
         var sqi = el('input'); sqi.value = io.sq || ''; sqi.placeholder = 'es. r1,r2,r5'; sqi.autocapitalize = 'off';
         dm.appendChild(campoForm('Tag', sqi));
@@ -439,6 +447,7 @@
       ['chat d 1A2B testo', 'messaggio diretto a un LoRa'],
       ['storia', 'ridà gli ultimi messaggi ricevuti'],
       ['invia', 'manda subito la posizione'],
+      ['tag r5', 'il LoRa fa anche da tag (rosso 5): le bandiere contano il caposquadra. "tag r5 4" = con potenza 0 dBm (0-7); "tag -" = spento'],
       ['notte 1', 'schermo da notte (notte 0 = giorno)'],
       ['livello 1', 'quanto è scura la notte: 1 scurissima, 2 media, 3 chiara'],
       ['lum 1 16 16', 'prova luminosità: contrasto, precarica, VCOMH (per 60 s, non si salva)'],
@@ -2425,6 +2434,134 @@
     disegna();
     var prima = chiusura; chiusura = function () { clearInterval(tk); clearTimeout(timer); b.cb = null; if (stopReg) stopReg(); if (stopRep) stopRep(); if (stopU) stopU(); if (prima) prima(); };
   }
+  // ---- TARATURA IN METRI: segnale del tag a distanze misurate con la rotella -> curva -> soglia in dBm per il raggio voluto
+  function pagTaratura() {
+    testata('Taratura in metri');
+    var b = BANCO, box = el('div', 'banco'); app.appendChild(box);
+    var aiuto = el('details', 'p3-aiuto'); aiuto.open = true;
+    aiuto.appendChild(el('summary', null, 'Come si fa'));
+    aiuto.appendChild(el('pre', null,
+      '1. Collega l\'HQ (USB o Bluetooth). Bandiera accesa e piazzata come in gioco.\n' +
+      '2. Premi "Taratura veloce": la bandiera manda lo stato ogni 3 s.\n' +
+      '3. Un giocatore col tag addosso (dove lo terrà in gioco) va a 2 m,\n' +
+      '   misuri con la rotella o il telemetro, scrivi i metri e premi "Registra".\n' +
+      '4. Ripeti a 5, 10, 15, 20, 30 m. Meglio 2 volte per distanza:\n' +
+      '   una girato verso la bandiera, una di spalle.\n' +
+      '5. Scrivi il raggio che vuoi (es. 12 m) e premi "Applica".\n' +
+      '6. Alla fine "Fine taratura" (stato ogni 20 s, consuma meno).\n\n' +
+      'Ogni bandiera si tara a parte: il posto conta (alberi, muri, terreno).'));
+    box.appendChild(aiuto);
+    var testa = el('div', 'banco-st'); box.appendChild(testa);
+    var bt = el('div', 'banco-bt'); box.appendChild(bt);
+    bt.appendChild(bottone('USB', '', bancoUsb)); bt.appendChild(bottone('Bluetooth (HQ)', '', bancoBle));
+    var corpo = el('div'); box.appendChild(corpo);
+    var TAR = {}; try { TAR = JSON.parse(localStorage.getItem('taratura') || '{}'); } catch (e) {}
+    function salvaT() { try { localStorage.setItem('taratura', JSON.stringify(TAR)); } catch (e) {} }
+    var nomiTag = {}, stopReg = S.ascoltaBeacon ? S.ascoltaBeacon(function (r) { nomiTag = {}; (r || []).forEach(function (x) { if (x.f && x.n) nomiTag[x.f + x.n] = x.gioc || ''; }); }) : null;
+    var selB = '', selT = '', letture = [], ultimoT = 0, registra = null, firma = '', dmVal = '', bigEl = null, oraEl = null;
+    function viaHq() { return b.hq || b.avvio === 'HQ'; }
+    function aBand(id, c) { bancoInvia(viaHq() ? 'cmd ' + id + ' ' + c : c); }
+    function sig(t) { return (t.f === 'blu' ? 'BLU ' : 'ROSSO ') + t.n + (nomiTag[t.f + t.n] ? ' · ' + nomiTag[t.f + t.n] : ''); }
+    // curva: rssi = A - 10·n·log10(d)
+    function curva(pp) {
+      if (!pp || !pp.length) return null;
+      var xs = pp.map(function (p) { return Math.log(Math.max(0.5, p.d)) / Math.LN10; }), ys = pp.map(function (p) { return p.r; });
+      var mx = xs.reduce(function (a, c) { return a + c; }, 0) / xs.length, my = ys.reduce(function (a, c) { return a + c; }, 0) / ys.length;
+      var sxx = 0, sxy = 0; xs.forEach(function (x, i) { sxx += (x - mx) * (x - mx); sxy += (x - mx) * (ys[i] - my); });
+      var n = sxx > 0.01 ? -sxy / sxx / 10 : 2.5; n = Math.max(1.5, Math.min(5, n));
+      return { A: my + 10 * n * mx, n: n };
+    }
+    function sogliaPer(c, m) { return Math.round(c.A - 10 * c.n * Math.log(m) / Math.LN10); }
+    function metriPer(c, s) { return Math.pow(10, (c.A - s) / (10 * c.n)); }
+    function tick() {
+      var j = selB && b.band[selB];
+      if (j && j._t !== ultimoT) {
+        ultimoT = j._t;
+        var t = (j.tag || []).filter(function (x) { return x.f + x.n === selT; })[0];
+        if (t) { letture.push(t.rssi); if (letture.length > 6) letture.shift(); if (registra) registra.v.push(t.rssi); }
+        else if (selT) letture.push(null);
+        if (registra && registra.v.length >= 3) {
+          var m = registra.v.reduce(function (a, c) { return a + c; }, 0) / registra.v.length;
+          (TAR[selB] = TAR[selB] || { punti: [] }).punti.push({ d: registra.d, r: Math.round(m * 10) / 10, t: selT });
+          salvaT(); toast(registra.d + ' m: ' + Math.round(m) + ' dBm'); registra = null; firma = '';
+        }
+      }
+      if (registra && Date.now() - registra.da > 30000) { toast('Il tag non arriva: avvicinati o controlla che sia acceso'); registra = null; firma = ''; }
+      disegna();
+    }
+    function disegna() {
+      testa.textContent = (b.via ? 'COLLEGATO via ' + b.via : 'NON COLLEGATO') + (b.avvio ? ' · ' + b.avvio : '');
+      testa.className = 'banco-st ' + (b.via ? 'on' : 'off');
+      var ids = Object.keys(b.band).sort();
+      if (!selB && ids.length) selB = ids[0];
+      var j = selB && b.band[selB], tags = j ? (j.tag || []).slice().sort(function (x, y) { return y.rssi - x.rssi; }) : [];
+      var ultime = letture.filter(function (x) { return x != null; }).slice(-3), ora = ultime.length ? Math.round(ultime.reduce(function (a, c) { return a + c; }, 0) / ultime.length) : null;
+      var c = curva(TAR[selB] && TAR[selB].punti);
+      if (bigEl) { bigEl.textContent = ora != null ? ora + ' dBm' : 'non sentito'; oraEl.textContent = c && ora != null && j ? 'Secondo la curva è a circa ' + metriPer(c, ora).toFixed(1).replace('.', ',') + ' m · ' + (ora >= j.soglia ? 'DENTRO' : 'FUORI') + ' (soglia ' + j.soglia + ' dBm)' : ''; }
+      var f2 = [b.via, ids.join(), selB, selT, tags.map(function (t) { return t.f + t.n; }).sort().join(), !!registra, registra && registra.v.length, JSON.stringify(TAR[selB] || {}), j && j.soglia].join('|');
+      if (f2 === firma) return; firma = f2;
+      corpo.innerHTML = ''; bigEl = oraEl = null;
+      if (!ids.length) { corpo.appendChild(el('p', 'hint', b.via ? 'In attesa di una bandiera… (accendila, aspetta il primo stato)' : 'Collega l\'HQ o una bandiera.')); return; }
+      var k = el('div', 'carta'); corpo.appendChild(k);
+      var sb = select(ids.map(function (id) { return [id, 'Bandiera ' + id]; }), selB); sb.onchange = function () { selB = sb.value; selT = ''; letture = []; firma = ''; disegna(); };
+      k.appendChild(campoForm('Bandiera', sb));
+      var r2 = el('div', 'riga2');
+      r2.appendChild(bottone('⚡ Taratura veloce', 'piccolo', function () { aBand(selB, 'ogni 3'); toast('Stato ogni 3 s'); }));
+      r2.appendChild(bottone('Fine taratura', 'piccolo', function () { aBand(selB, 'ogni 20'); toast('Stato ogni 20 s'); }));
+      k.appendChild(r2);
+      var st = select([['', tags.length ? 'Scegli il tag che usi per misurare…' : 'Nessun tag sentito da questa bandiera']].concat(tags.map(function (t) { return [t.f + t.n, sig(t) + '  (' + t.rssi + ' dBm)']; })), selT);
+      st.onchange = function () { selT = st.value; letture = []; firma = ''; disegna(); };
+      k.appendChild(campoForm('Tag', st));
+      if (selT) {
+        bigEl = el('div', 'tar-ora'); bigEl.style.cssText = 'font-size:2.2em;font-weight:800;text-align:center;margin:.3em 0';
+        k.appendChild(bigEl); oraEl = el('p', 'hint'); k.appendChild(oraEl);
+        var dm = el('input'); dm.value = dmVal; dm.oninput = function () { dmVal = dm.value; }; dm.type = 'number'; dm.inputMode = 'decimal'; dm.min = 0.5; dm.step = 0.5; dm.placeholder = 'metri'; dm.style.width = '6em';
+        var r3 = el('div', 'riga2'); r3.appendChild(dm);
+        r3.appendChild(bottone(registra ? 'Misuro… ' + registra.v.length + '/3' : 'Registra', 'accent piccolo', function () {
+          var d = parseFloat(String(dm.value).replace(',', '.')); if (!(d > 0)) { toast('Scrivi i metri misurati'); return; }
+          registra = { d: d, v: [], da: Date.now() }; firma = ''; disegna();
+        }));
+        k.appendChild(campoForm('Distanza misurata dalla bandiera', r3));
+      }
+      // punti e curva
+      var k2 = el('div', 'carta'); corpo.appendChild(k2);
+      k2.appendChild(el('h3', null, 'Misure di ' + selB));
+      var pp = (TAR[selB] && TAR[selB].punti) || [];
+      if (!pp.length) k2.appendChild(el('p', 'hint', 'Ancora nessuna misura.'));
+      pp.slice().sort(function (x, y) { return x.d - y.d; }).forEach(function (p) {
+        var r = el('div', 'riga2'); r.appendChild(el('span', null, p.d + ' m → ' + Math.round(p.r) + ' dBm' + (p.t ? ' (' + p.t.toUpperCase() + ')' : '')));
+        r.appendChild(bottone('✕', 'mini', function () { TAR[selB].punti.splice(TAR[selB].punti.indexOf(p), 1); salvaT(); firma = ''; disegna(); }));
+        k2.appendChild(r);
+      });
+      if (c) {
+        var W = 320, H = 160, dmax = Math.max(30, Math.max.apply(null, pp.map(function (p) { return p.d; })) * 1.2), rmin = -105, rmax = -35;
+        function X(d) { return 30 + (W - 40) * d / dmax; } function Y(r) { return 10 + (H - 30) * (rmax - r) / (rmax - rmin); }
+        var sv = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;background:#1d2618;border-radius:8px"><path d="';
+        for (var d = 0.5; d <= dmax; d += dmax / 60) sv += (d === 0.5 ? 'M' : 'L') + X(d).toFixed(1) + ' ' + Y(c.A - 10 * c.n * Math.log(d) / Math.LN10).toFixed(1);
+        sv += '" fill="none" stroke="#ffd23f" stroke-width="2"/>';
+        pp.forEach(function (p) { sv += '<circle cx="' + X(p.d) + '" cy="' + Y(p.r) + '" r="4" fill="#fff"/>'; });
+        if (j) sv += '<line x1="30" x2="' + (W - 10) + '" y1="' + Y(j.soglia) + '" y2="' + Y(j.soglia) + '" stroke="#d23a2c" stroke-dasharray="5 4"/><text x="' + (W - 12) + '" y="' + (Y(j.soglia) - 4) + '" fill="#d23a2c" font-size="10" text-anchor="end">soglia ' + j.soglia + '</text>';
+        [0, 10, 20, 30, 40, 50, 60].forEach(function (m) { if (m <= dmax) sv += '<text x="' + X(m) + '" y="' + (H - 4) + '" fill="#aaa" font-size="9" text-anchor="middle">' + m + 'm</text>'; });
+        sv += '</svg>';
+        var g = el('div'); g.innerHTML = sv; k2.appendChild(g);
+        if (j) k2.appendChild(el('p', 'hint', 'Con la soglia attuale (' + j.soglia + ' dBm) il raggio è circa ' + Math.round(metriPer(c, j.soglia)) + ' m.' + (pp.length < 3 ? ' Con meno di 3 misure la curva è indicativa.' : '')));
+        var rv = el('input'); rv.type = 'number'; rv.inputMode = 'decimal'; rv.min = 2; rv.max = 80; rv.style.width = '6em'; rv.value = TAR[selB].raggio || 12;
+        var esito = el('small', 'hint');
+        function calcola() { var m = parseFloat(String(rv.value).replace(',', '.')); esito.textContent = m > 0 ? '→ soglia ' + Math.max(-110, Math.min(-30, sogliaPer(c, m))) + ' dBm' : ''; }
+        rv.oninput = calcola; calcola();
+        var r4 = el('div', 'riga2'); r4.appendChild(rv); r4.appendChild(esito);
+        r4.appendChild(bottone('Applica a ' + selB, 'accent piccolo', function () {
+          var m = parseFloat(String(rv.value).replace(',', '.')); if (!(m > 0)) return;
+          var sg = Math.max(-110, Math.min(-30, sogliaPer(c, m))); TAR[selB].raggio = m; salvaT();
+          aBand(selB, 'soglia ' + sg); toast(selB + ': raggio ' + m + ' m = soglia ' + sg + ' dBm');
+        }));
+        k2.appendChild(campoForm('Raggio voluto (metri)', r4));
+      }
+      if (pp.length) k2.appendChild(bottone('Cancella le misure di ' + selB, 'mini', function () { if (confirm('Cancello tutte le misure di ' + selB + '?')) { delete TAR[selB]; salvaT(); firma = ''; disegna(); } }));
+    }
+    var tk = setInterval(tick, 700); disegna();
+    var prima = chiusura; chiusura = function () { clearInterval(tk); if (stopReg) stopReg(); if (prima) prima(); };
+  }
   function pagProvaTbeam() {
     testata('Prova bandiera');
     if (!S.stato().dev) { app.appendChild(el('p', 'hint', 'Non disponibile.')); return; }
@@ -2567,6 +2704,7 @@
     [['🔧', 'Officina', 'collega e configura un dispositivo', function () { vai('officina'); }, true],
      ['✹', 'Mortaio', 'simulazione, niente arriva in campo', function () { vai('mortaioProva', cid || ''); }, P('conflitti')],
      ['⚑', 'Prova 3 T-Beam', 'schema con tag, conquista e controlli', function () { vai('provaTbeam'); }, st.dev],
+     ['📏', 'Taratura in metri', 'raggio delle bandiere con la rotella metrica', function () { vai('taratura'); }, true],
      ['⌁', 'Iniettore', 'bandiere, tag, comandi, firmware', function () { vai('banco'); }, st.dev],
      ['◉', 'Beacon prog', 'programma i tag', function () { vai('beaconProg'); }, true]].forEach(function (x) {
       if (!x[4]) return;

@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.7.2"
+#define VERSIONE "1.7.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -854,8 +854,9 @@ volatile bool bleConnesso = false;
 String daBle = "";
 portMUX_TYPE muxBle = portMUX_INITIALIZER_UNLOCKED;
 
+bool pubblicitaSempre = false;   // LoRa che fa da tag: continua a farsi sentire anche col telefono collegato
 class ServerCb : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer *s) override { bleConnesso = true; }
+  void onConnect(NimBLEServer *s) override { bleConnesso = true; if (pubblicitaSempre) NimBLEDevice::startAdvertising(); }
   void onDisconnect(NimBLEServer *s) override { bleConnesso = false; NimBLEDevice::startAdvertising(); }
 };
 class RxCb : public NimBLECharacteristicCallbacks {
@@ -1215,6 +1216,29 @@ TagSq sqTag[MAX_SQ]; int nSq = 0; String sqTesto = "";
 struct VistoPat { uint8_t f; uint16_t n; int rssi; uint32_t t; };
 VistoPat vistiPat[60]; int nVistiPat = 0; portMUX_TYPE muxPat = portMUX_INITIALIZER_UNLOCKED;
 uint8_t uuidPat[16]; int sogliaOp = -90;   // "vicini": tag sentiti almeno così forte (comando "vicini -90")
+// il LoRa fa anche da tag del caposquadra (comando "tag r5"): manda lo stesso segnale iBeacon dei tag, le bandiere lo contano
+uint8_t tagF = 0; uint16_t tagN = 0; int tagPot = 4;
+const esp_power_level_t LIV_PAT[] = { ESP_PWR_LVL_N12, ESP_PWR_LVL_N9, ESP_PWR_LVL_N6, ESP_PWR_LVL_N3, ESP_PWR_LVL_N0, ESP_PWR_LVL_P3, ESP_PWR_LVL_P6, ESP_PWR_LVL_P9 };
+const int DBM_PAT[] = { -12, -9, -6, -3, 0, 3, 6, 9 };
+String tagTesto() { return tagF ? String(tagF == 1 ? "b" : "r") + String(tagN) : String(""); }
+void pubblicitaPat() {
+  NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+  adv->stop();
+  NimBLEAdvertisementData d, sr;
+  d.setFlags(0x06);
+  if (tagF) {
+    uint8_t m[25] = { 0x4C, 0x00, 0x02, 0x15 };
+    memcpy(m + 4, uuidPat, 16);
+    m[20] = 0; m[21] = tagF; m[22] = tagN >> 8; m[23] = tagN & 0xFF; m[24] = (uint8_t)(int8_t)-59;
+    d.setManufacturerData(std::string((char *)m, 25));
+    NimBLEDevice::setPower(LIV_PAT[tagPot]);
+  } else NimBLEDevice::setPower(ESP_PWR_LVL_P3);
+  sr.setName("AC-LORA-" + std::string(idTesto(mioId).c_str()));   // il nome nella risposta: l'app lo trova lo stesso
+  adv->setAdvertisementData(d); adv->setScanResponseData(sr); adv->setScanResponse(true);
+  pubblicitaSempre = tagF != 0;
+  adv->setMinInterval(tagF ? 400 : 800); adv->setMaxInterval(tagF ? 640 : 1600);   // da tag: 250-400 ms, così le bandiere lo sentono bene
+  adv->start();
+}
 void leggiSquadra(const String &t) {
   nSq = 0; sqTesto = t; String l = t + ","; int da = 0, ix;
   while ((ix = l.indexOf(',', da)) >= 0 && nSq < MAX_SQ) {
@@ -1273,7 +1297,7 @@ void schermataPat(bool gpsOk) {
 }
 void stato() {   // per l'app: chi sono e come sto
   esci("{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + chatPulito(mioNome) + "\",\"f\":\"" + nomeFaz(miaFaz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gps.location.isValid() && gps.location.age() < 10000 ? "true" : "false") + ",\"lora\":" + String(statoLoRa) +
-       ",\"sq\":\"" + sqTesto + "\",\"op\":" + String(operatori()) + ",\"vicini\":" + String(sogliaOp) + "}");
+       ",\"sq\":\"" + sqTesto + "\",\"op\":" + String(operatori()) + ",\"vicini\":" + String(sogliaOp) + ",\"mioTag\":\"" + tagTesto() + "\",\"tagPot\":" + String(DBM_PAT[tagPot]) + "}");
 }
 void comandoPat(const String &c0) {
   String c = c0; c.trim(); String low = c; low.toLowerCase();
@@ -1288,6 +1312,15 @@ void comandoPat(const String &c0) {
   if (low.startsWith("chat ")) { chatDaApp(c, miaFaz, nomeVisto()); return; }
   // prova a mano: "lum 0 241 64" = contrasto (0-255), precarica (1-255), VCOMH (0, 32, 48, 64). Non si salva: per trovare i valori giusti
   if (low.startsWith("squadra")) { String t = c.substring(7); t.trim(); if (t == "-") t = ""; t.toLowerCase(); t.replace(" ", ""); leggiSquadra(t); pref.putString("sq", t); stato(); return; }
+  if (low.startsWith("tag")) {   // tag r5 [potenza 0-7] | tag -
+    String t = low.substring(3); t.trim(); int sp = t.indexOf(' ');
+    String a = sp > 0 ? t.substring(0, sp) : t;
+    if (a.length() >= 2 && (a[0] == 'b' || a[0] == 'r') && a.substring(1).toInt() > 0) { tagF = a[0] == 'b' ? 1 : 2; tagN = constrain(a.substring(1).toInt(), 1, 999); }
+    else tagF = 0;
+    if (sp > 0) tagPot = constrain(t.substring(sp + 1).toInt(), 0, 7);
+    pref.putUChar("tagF", tagF); pref.putUShort("tagN", tagN); pref.putInt("tagPot", tagPot);
+    pubblicitaPat(); stato(); return;
+  }
   if (low.startsWith("vicini ")) { sogliaOp = constrain(low.substring(7).toInt(), -110, -30); pref.putInt("vicini", sogliaOp); stato(); return; }
   if (low.startsWith("lum ")) {
     long c1 = 0, p1 = 241, v1 = 64; sscanf(low.c_str() + 4, "%ld %ld %ld", &c1, &p1, &v1);
@@ -1303,7 +1336,7 @@ void comandoPat(const String &c0) {
   if (low == "invia") { ultimo = millis(); inviaPos(); return; }
   if (low == "stato" || low == "info") { stato(); return; }
   if (low == "riavvia") { delay(200); ESP.restart(); }
-  Serial.println("comandi: chi blu|rossa|- <team·squadra>, squadra r1,r2,r5|-, vicini -90, chat g|f|d <id|-> <testo>, notte 1|0, livello 1-3, lum c p v, storia, invia, stato, riavvia");
+  Serial.println("comandi: chi blu|rossa|- <team·squadra>, squadra r1,r2,r5|-, vicini -90, tag r5 [0-7] | tag -, chat g|f|d <id|-> <testo>, notte 1|0, livello 1-3, lum c p v, storia, invia, stato, riavvia");
 }
 void setup() {
   avvioComune("PATTUGLIA");
@@ -1315,6 +1348,8 @@ void setup() {
   avviaBle("AC-LORA-" + idTesto(mioId));
   // ascolto dei tag (operatori vicini): finestra piccola, per non consumare troppo
   leggiUuid(TAG_UUID, uuidPat);
+  tagF = pref.getUChar("tagF", 0); tagN = pref.getUShort("tagN", 0); tagPot = pref.getInt("tagPot", 4);
+  pubblicitaPat();
   { NimBLEScan *sc = NimBLEDevice::getScan(); sc->setAdvertisedDeviceCallbacks(new AscoltoPat(), true); sc->setActiveScan(false); sc->setInterval(200); sc->setWindow(50); sc->setMaxResults(0); sc->setDuplicateFilter(false); sc->start(0, nullptr, false); }
   chatCb = [](const uint8_t *p, size_t n, float rssi) {
     if (!chatPerMe(p, miaFaz)) return;
