@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.0"
+#define VERSIONE "1.10.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -94,6 +94,34 @@ void scrivi(const String &r1, const String &r2, const String &r3 = "", const Str
 String idTesto(uint16_t id) { char b[6]; snprintf(b, sizeof(b), "%04X", id); return String(b); }
 const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : f == 3 ? "oggetto" : "nessuna"; }
 String jsonFaz(uint8_t f) { return f == 1 ? "\"blu\"" : f == 2 ? "\"rossa\"" : "null"; }
+
+// ---- NOMI dei giocatori (callsign) per i tag: li manda l'app ("nomi r5=FISHER,b2=MARCO"), restano in memoria.
+// Servono sugli schermi (rigenerazione: "FISHER 30s") al posto del numero del tag.
+struct NomeTag { uint8_t f; uint16_t n; char s[11]; };
+#define MAX_NOMI 48
+NomeTag nomiTag[MAX_NOMI]; int nNomi = 0;
+void caricaNomi() { nNomi = pref.getBytes("nomi", nomiTag, sizeof(nomiTag)) / sizeof(NomeTag); }
+String nomeTag(uint8_t f, uint16_t n) {
+  for (int i = 0; i < nNomi; i++) if (nomiTag[i].f == f && nomiTag[i].n == n) return String(nomiTag[i].s);
+  return String(f == 1 ? "B" : f == 2 ? "R" : "O") + String(n);
+}
+// "r5=FISHER,b2=MARCO" (aggiunge o cambia); "-" = cancella tutti; "r5=-" = toglie quello
+String impostaNomi(String v) {
+  v.trim(); if (v == "-") { nNomi = 0; pref.remove("nomi"); return "nomi cancellati"; }
+  int fatti = 0;
+  while (v.length()) {
+    int c = v.indexOf(','); String x = c >= 0 ? v.substring(0, c) : v; v = c >= 0 ? v.substring(c + 1) : "";
+    int u = x.indexOf('='); if (u < 2) continue;
+    String k = x.substring(0, u); k.trim(); k.toLowerCase(); String nm = x.substring(u + 1); nm.trim(); nm.toUpperCase();
+    uint8_t f = k[0] == 'b' ? 1 : k[0] == 'r' ? 2 : 0; uint16_t n = k.substring(1).toInt(); if (!f || !n) continue;
+    int i = 0; for (; i < nNomi; i++) if (nomiTag[i].f == f && nomiTag[i].n == n) break;
+    if (nm == "-") { if (i < nNomi) { nomiTag[i] = nomiTag[nNomi - 1]; nNomi--; } continue; }
+    if (i == nNomi) { if (nNomi >= MAX_NOMI) continue; nNomi++; }
+    nomiTag[i].f = f; nomiTag[i].n = n; strncpy(nomiTag[i].s, nm.c_str(), 10); nomiTag[i].s[10] = 0; fatti++;
+  }
+  pref.putBytes("nomi", nomiTag, nNomi * sizeof(NomeTag));
+  return String(fatti) + " nomi (" + String(nNomi) + " in memoria)";
+}
 
 // ---------------------------------------------------------------- spegnimento chiaro
 // Tenendo premuto il tasto PWR il chip di alimentazione avvisa (dopo ~1,5 s): mostro SPENGO 3-2-1, poi SPENTO, e spengo io
@@ -579,7 +607,7 @@ void passoOspedale() {
   }
   for (int i = 0; i < nRig; i++) {
     if (rig[i].f != owner || ora - rig[i].ultimo > 4000) { rig[i] = rig[nRig - 1]; nRig--; i--; continue; }
-    if (!rig[i].fatto && ora - rig[i].da >= (uint32_t)attesaRig * 1000UL) { rig[i].fatto = true; rinati++; bipLungoFino = ora + 1200; urgente = true; Serial.printf("RIGENERATO %c%u\n", rig[i].f == 1 ? 'B' : 'R', rig[i].n); }
+    if (!rig[i].fatto && ora - rig[i].da >= (uint32_t)attesaRig * 1000UL) { rig[i].fatto = true; rinati++; bipLungoFino = ora + 1200; urgente = true; Serial.println("RIGENERATO " + nomeTag(rig[i].f, rig[i].n)); }
   }
 }
 int puzzlePct() { return vittoria ? 100 : puzzleDa ? constrain((int)((millis() - puzzleDa) / 10 / max(1, puzzleS)), 0, 99) : 0; }
@@ -762,7 +790,7 @@ void aggiornaDisplay() {
     // chi aspetta di rientrare (fino a 3) e chi può andare
     int y = 11, mostrati = 0;
     for (int i = 0; i < nRig && mostrati < 3; i++) {
-      String t = String(rig[i].f == 1 ? "B" : "R") + String(rig[i].n) + "  ";
+      String t = nomeTag(rig[i].f, rig[i].n) + "  ";
       if (rig[i].fatto) t += "VAI!";
       else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; char b[8]; snprintf(b, sizeof(b), "%d:%02d", r / 60, r % 60); t += b; }
       centrato(t, y, rig[i].fatto ? 1 : 1); y += 10; mostrati++;
@@ -818,11 +846,10 @@ void aggiornaDisplay() {
   if (mq.length() && (ora / 3000) % 2) n1 = "Colpiti:" + mq;
   if (vicina && (ora / 2000) % 2) n1 = "TROPPO VICINA " + String(dV) + "m!";
   if (ospedale && nRig && (!n1.length() || (ora / 2500) % 2)) {
-    String t = "";
-    for (int i = 0; i < nRig && i < 2; i++) {
-      t += String(i ? "  " : "") + (rig[i].f == 1 ? "B" : "R") + String(rig[i].n) + " ";
-      if (rig[i].fatto) t += "VAI!"; else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; t += String(r) + "s"; }
-    }
+    int i = (ora / 2000) % nRig;   // uno alla volta, a giro: "FISHER 30s" / "MARCO VAI!"
+    String t = nomeTag(rig[i].f, rig[i].n) + " ";
+    if (rig[i].fatto) t += "VAI!"; else { int r = attesaRig - (int)((ora - rig[i].da) / 1000); if (r < 0) r = 0; t += String(r) + "s"; }
+    if (nRig > 1) t += " (" + String(nRig) + ")";
     n1 = t;
   }
   centrato(n1, 47, 1);
@@ -851,6 +878,7 @@ String comando(String c) {
   if (k == "base") { base = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0; owner = base; prog = 0; progF = 0; nRig = 0; vittoria = false; puzzleDa = 0; rinati = 0; salva(); ultimoInvio = 0; return base ? String("BASE ") + nomeFaz(base) + ": rigenerazione " + String(attesaRig) + " s, puzzle " + String(puzzleS) + " s" : String("torna bandiera"); }
   if (k == "attesa" && v.length()) { attesaRig = constrain(v.toInt(), 5, 600); salva(); return "rigenerazione dopo " + String(attesaRig) + " s nella base"; }
   if (k == "puzzle" && v.length()) { puzzleS = constrain(v.toInt(), 0, 300); salva(); return "puzzle: oggetti nella base per " + String(puzzleS) + " s"; }
+  if (k == "nomi" || k == "nome") return impostaNomi(k == "nome" ? v.substring(0, max(0, v.indexOf(' '))) + "=" + v.substring(v.indexOf(' ') + 1) : v);
   if (k == "ospedale") { ospedale = !(v == "0" || v == "no" || v == "off"); pref.putBool("ospedale", ospedale); nRig = 0; ultimoInvio = millis() - invioMs + 1500; return ospedale ? "OSPEDALE: rigenerazione " + String(attesaRig) + " s toccando la scatola (" + String(sogliaRig) + " dBm)" : String("ospedale spento"); }
   if (k == "rigsoglia" && v.length()) { sogliaRig = constrain(v.toInt(), -100, -30); pref.putInt("rigsoglia", sogliaRig); return "rigenerazione: tag sopra " + String(sogliaRig) + " dBm"; }
   if (k == "pausa") { pausa = !(v == "0" || v == "no" || v == "off"); pref.putBool("pausa", pausa); prog = 0; progF = 0; ultimoInvio = millis() - invioMs + 1500; return pausa ? String("IN PAUSA: non conta e non suona") : String("VIA! si gioca"); }
@@ -925,6 +953,7 @@ void setup() {
   pref.begin("ac", false);
   validoMs = pref.getUInt("valido", 8000);
   soglia = pref.getInt("soglia", SOGLIA_RSSI); tempoConq = pref.getInt("tempo", CONQUISTA_S); luce = pref.getInt("luce", LUCE);
+  caricaNomi();
   pausa = pref.getBool("pausa", false); ospedale = pref.getBool("ospedale", false); sogliaRig = pref.getInt("rigsoglia", -55);
   base = pref.getUChar("base", 0); attesaRig = pref.getInt("attesa", 60); puzzleS = pref.getInt("puzzle", 20); owner = base;
   muto = pref.getBool("muto", false); buzBasso = pref.getBool("buzBasso", BUZZER_BASSO);
@@ -1191,7 +1220,7 @@ void controllaPartita() {
       }
       for (int i = 0; i < nRigHq; i++) {
         if (ora - rigHq[i].ultimo > 4000) { rigHq[i] = rigHq[nRigHq - 1]; nRigHq--; i--; continue; }
-        if (!rigHq[i].fatto && ora - rigHq[i].da >= (uint32_t)attesaHq * 1000UL) { rigHq[i].fatto = true; rinatiHq++; registro(String("rigenerato all'HQ ") + (rigHq[i].f == 1 ? "B" : "R") + String(rigHq[i].n)); }
+        if (!rigHq[i].fatto && ora - rigHq[i].da >= (uint32_t)attesaHq * 1000UL) { rigHq[i].fatto = true; rinatiHq++; registro("rigenerato all'HQ " + nomeTag(rigHq[i].f, rigHq[i].n)); }
       }
     } else nRigHq = 0;
     if (q[1] != oggHq[1] || q[2] != oggHq[2]) { oggHq[1] = q[1]; oggHq[2] = q[2]; esci("{\"consegna\":{\"valigetta\":" + String(q[1] ? "true" : "false") + ",\"chiave\":" + String(q[2] ? "true" : "false") + ",\"da\":" + jsonFaz(chiConsegna) + "}}"); }
@@ -1266,7 +1295,7 @@ void mostra() {
       oled.setCursor(4, 0); oled.print("RIGENERAZIONE HQ " + String(attesaHq) + "s");
       int y = 14;
       for (int i = 0; i < nRigHq && y < 60; i++) {
-        String t = String(rigHq[i].f == 1 ? "B" : "R") + String(rigHq[i].n) + "  ";
+        String t = nomeTag(rigHq[i].f, rigHq[i].n) + " ";
         if (rigHq[i].fatto) t += "VAI!"; else { int r = attesaHq - (int)((millis() - rigHq[i].da) / 1000); if (r < 0) r = 0; char b2[8]; snprintf(b2, sizeof(b2), "%d:%02d", r / 60, r % 60); t += b2; }
         oled.setTextSize(rigHq[i].fatto ? 2 : 1); oled.setCursor(0, y); oled.print(t); y += rigHq[i].fatto ? 18 : 11;
       }
@@ -1312,6 +1341,7 @@ void comando(String c) {
     esci("{\"partitaHq\":" + String(partita) + "}");
     return;
   }
+  if (low.startsWith("nomi ")) { registro("HQ: " + impostaNomi(c.substring(5))); return; }
   if (low.startsWith("attesa ")) { attesaHq = constrain(low.substring(7).toInt(), 5, 600); pref.putInt("attesa", attesaHq); registro("rigenerazione all'HQ dopo " + String(attesaHq) + " s"); return; }
   if (low.startsWith("rigsoglia ")) { sogliaRigHq = constrain(low.substring(10).toInt(), -100, -30); pref.putInt("rigsoglia", sogliaRigHq); registro("rigenerazione all'HQ: tag sopra " + String(sogliaRigHq) + " dBm"); return; }
   if (low.startsWith("consegna ")) { sogliaConsegna = constrain(low.substring(9).toInt(), -100, -30); pref.putInt("consegna", sogliaConsegna); registro("consegna all'HQ: tag sopra " + String(sogliaConsegna) + " dBm"); return; }
@@ -1340,7 +1370,7 @@ void comando(String c) {
 
 void setup() {
   avvioComune("HQ");
-  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70); missione = pref.getUChar("missione", 0); attesaHq = pref.getInt("attesa", 60); sogliaRigHq = pref.getInt("rigsoglia", -60);
+  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70); caricaNomi(); missione = pref.getUChar("missione", 0); attesaHq = pref.getInt("attesa", 60); sogliaRigHq = pref.getInt("rigsoglia", -60);
   avviaBle("AC-HQ-" + idTesto(mioId));
   chatRipete = true;
   chatCb = [](const uint8_t *p, size_t n, float rssi) {
@@ -1397,10 +1427,13 @@ void loop() {
     if (n >= 1 && n <= 2) oggVisto[n] = { id, stato, faz, millis() };
     const char *cosa = n == 1 ? "VALIGETTA" : n == 2 ? "CHIAVE" : "OGGETTO";
     const char *st2 = stato == 1 ? "presa" : stato == 2 ? "in movimento" : "lasciata";
-    char h[220]; snprintf(h, sizeof(h), "{\"oggetto\":\"%s\",\"stato\":\"%s\",\"lora\":\"%s\",\"f\":%s,\"lat\":%.6f,\"lon\":%.6f,\"rssiLora\":%.0f}",
-             cosa, st2, idTesto(id).c_str(), jsonFaz(faz).c_str(), la / 1e6, lo / 1e6, rs);
+    String chi = "";
+    if (len > 16) { p[min(len, sizeof(p) - 1)] = 0; chi = String((char *)p + 16); chi.replace("\"", "'"); }
+    if (!chi.length()) chi = "LoRa " + idTesto(id);
+    char h[300]; snprintf(h, sizeof(h), "{\"oggetto\":\"%s\",\"stato\":\"%s\",\"lora\":\"%s\",\"chi\":\"%s\",\"f\":%s,\"lat\":%.6f,\"lon\":%.6f,\"rssiLora\":%.0f}",
+             cosa, st2, idTesto(id).c_str(), chi.c_str(), jsonFaz(faz).c_str(), la / 1e6, lo / 1e6, rs);
     esci(h);
-    registro(String(cosa) + " " + st2 + " vicino al LoRa " + idTesto(id) + " (" + nomeFaz(faz) + ")");
+    registro(String(cosa) + " " + st2 + ": " + chi);
     return;
   }
   if (p[2] == T_CMD && len > 5) {
@@ -1408,7 +1441,7 @@ void loop() {
     if (a == 0xFFFF || a == mioId) {
       p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); String tl = t; tl.toLowerCase();
       registro("comando via radio da un LoRa: " + t + " (" + String((int)rs) + " dBm)");
-      if (tl.startsWith("partita")) comando(t);
+      if (tl.startsWith("partita") || tl.startsWith("nomi ")) comando(t);
     }
     return;
   }
@@ -1461,6 +1494,7 @@ TinyGPSPlus gps;
 uint8_t seq = 0;
 uint32_t ultimo = 0, inviatoFino = 0;
 int ultimoEsito = 1;
+String capoNome = "";   // callsign di chi porta il LoRa ("capo FISHER"): va nei messaggi degli oggetti
 uint8_t miaFaz = 0; String mioNome = "";   // li manda il telefono quando si collega ("chi blu TAURI·WHIPLASH")
 // risparmio: lo schermo si spegne da solo; di notte contrasto al minimo e niente lampeggi
 bool notte = false, schermoAcceso = true; uint32_t accesoFino = 0, avvisoFino = 0; String avviso = "";
@@ -1592,9 +1626,11 @@ struct OggPat { uint32_t vicinoDa, ultimo, inviato; bool preso; } oggPat[3];
 void inviaOgg(uint8_t n, uint8_t stato) {
   bool ok = gps.location.isValid() && gps.location.age() < 10000;
   int32_t la = ok ? (int32_t)(gps.location.lat() * 1e6) : 0, lo = ok ? (int32_t)(gps.location.lng() * 1e6) : 0;
-  uint8_t q[16] = { 'A', 'C', T_OGG, (uint8_t)(mioId >> 8), (uint8_t)(mioId & 0xFF), n, stato, miaFaz };
+  String chi = (capoNome.length() ? capoNome + " - TL " : String("TL ")) + (mioNome.length() ? mioNome : "LORA " + idTesto(mioId));
+  uint8_t q[16 + 48] = { 'A', 'C', T_OGG, (uint8_t)(mioId >> 8), (uint8_t)(mioId & 0xFF), n, stato, miaFaz };
   memcpy(q + 8, &la, 4); memcpy(q + 12, &lo, 4);
-  trasmetti(q, sizeof(q)); radio.startReceive();
+  int lc = min((int)chi.length(), 47); memcpy(q + 16, chi.c_str(), lc);
+  trasmetti(q, 16 + lc); radio.startReceive();
   esci(String("{\"log\":\"oggetto ") + (n == 1 ? "VALIGETTA" : "CHIAVE") + (stato == 1 ? " preso" : stato == 2 ? " in movimento" : " lasciato") + "\"}");
 }
 void controllaOggetti() {
@@ -1635,7 +1671,7 @@ void schermataPat(bool gpsOk) {
 }
 void stato() {   // per l'app: chi sono e come sto
   esci("{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + chatPulito(mioNome) + "\",\"f\":\"" + nomeFaz(miaFaz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gps.location.isValid() && gps.location.age() < 10000 ? "true" : "false") + ",\"lora\":" + String(statoLoRa) +
-       ",\"sq\":\"" + sqTesto + "\",\"op\":" + String(operatori()) + ",\"vicini\":" + String(sogliaOp) + ",\"mioTag\":\"" + tagTesto() + "\",\"tagPot\":" + String(DBM_PAT[tagPot]) + "}");
+       ",\"sq\":\"" + sqTesto + "\",\"op\":" + String(operatori()) + ",\"vicini\":" + String(sogliaOp) + ",\"capo\":\"" + capoNome + "\",\"mioTag\":\"" + tagTesto() + "\",\"tagPot\":" + String(DBM_PAT[tagPot]) + "}");
 }
 void comandoPat(const String &c0) {
   String c = c0; c.trim(); String low = c; low.toLowerCase();
@@ -1650,6 +1686,7 @@ void comandoPat(const String &c0) {
   if (low.startsWith("chat ")) { chatDaApp(c, miaFaz, nomeVisto()); return; }
   // prova a mano: "lum 0 241 64" = contrasto (0-255), precarica (1-255), VCOMH (0, 32, 48, 64). Non si salva: per trovare i valori giusti
   if (low.startsWith("squadra")) { String t = c.substring(7); t.trim(); if (t == "-") t = ""; t.toLowerCase(); t.replace(" ", ""); leggiSquadra(t); pref.putString("sq", t); stato(); return; }
+  if (low.startsWith("capo")) { capoNome = c.substring(4); capoNome.trim(); capoNome.toUpperCase(); if (capoNome == "-") capoNome = ""; capoNome = capoNome.substring(0, 16); pref.putString("capo", capoNome); stato(); return; }
   if (low.startsWith("cmd ")) {   // dal campo: cmd <id|tutte> <comando> -> alle bandiere (e all'HQ per "partita ...")
     String resto = c.substring(4); resto.trim(); int sp = resto.indexOf(' ');
     if (sp < 0) { esci("{\"log\":\"uso: cmd <id|tutte> <comando>\"}"); return; }
@@ -1697,6 +1734,7 @@ void setup() {
   avviaBle("AC-LORA-" + idTesto(mioId));
   // ascolto dei tag (operatori vicini): finestra piccola, per non consumare troppo
   leggiUuid(TAG_UUID, uuidPat);
+  capoNome = pref.getString("capo", "");
   tagF = pref.getUChar("tagF", 0); tagN = pref.getUShort("tagN", 0); tagPot = pref.getInt("tagPot", 4);
   pubblicitaPat();
   { NimBLEScan *sc = NimBLEDevice::getScan(); sc->setAdvertisedDeviceCallbacks(new AscoltoPat(), true); sc->setActiveScan(false); sc->setInterval(200); sc->setWindow(50); sc->setMaxResults(0); sc->setDuplicateFilter(false); sc->start(0, nullptr, false); }

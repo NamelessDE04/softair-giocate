@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.96';
+  var VERSIONE = '0.97';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -347,9 +347,18 @@
         var tgr = el('div', 'riga2'), tgf = select([['r', 'ROSSO'], ['b', 'BLU']], (io.mioTag || (io.f === 'blu' ? 'b' : 'r'))[0]), tgn = el('input');
         tgn.type = 'number'; tgn.inputMode = 'numeric'; tgn.min = 1; tgn.max = 999; tgn.style.width = '5em'; tgn.value = io.mioTag ? io.mioTag.slice(1) : ''; tgn.placeholder = 'n°';
         tgr.appendChild(tgf); tgr.appendChild(tgn);
-        tgr.appendChild(bottone('Fai da tag', 'piccolo', function () { var n = parseInt(tgn.value, 10); if (!(n > 0)) { toast('Scrivi il numero del tag'); return; } bancoInvia('tag ' + tgf.value + n); toast('Il LoRa ora è il tag ' + (tgf.value === 'b' ? 'BLU ' : 'ROSSO ') + n); }));
+        tgr.appendChild(bottone('Fai da tag', 'piccolo', function () { var n = parseInt(tgn.value, 10); if (!(n > 0)) { toast('Scrivi il numero del tag'); return; } bancoInvia('tag ' + tgf.value + n); if (io.capo) { try { var nl = JSON.parse(localStorage.getItem('nomi-lora') || '{}'); nl[tgf.value + n] = io.capo; localStorage.setItem('nomi-lora', JSON.stringify(nl)); } catch (e) {} } toast('Il LoRa ora è il tag ' + (tgf.value === 'b' ? 'BLU ' : 'ROSSO ') + n); }));
         if (io.mioTag) tgr.appendChild(bottone('Togli', 'piccolo', function () { bancoInvia('tag -'); toast('Il LoRa non fa più da tag'); }));
         k3.appendChild(campoForm('Il LoRa fa anche da tag del caposquadra', tgr));
+        // callsign di chi porta il LoRa: nei messaggi degli oggetti ("FISHER - TL TAURI·WHIPLASH") e, se fa da tag, sugli schermi
+        var cpr = el('div', 'riga2'), cpi = el('input'); cpi.value = io.capo || ''; cpi.maxLength = 16; cpi.placeholder = 'es. FISHER'; cpi.style.width = '9em';
+        cpr.appendChild(cpi);
+        cpr.appendChild(bottone('Salva', 'piccolo', function () {
+          var v = cpi.value.trim().toUpperCase(); bancoInvia('capo ' + (v || '-'));
+          if (io.mioTag) { try { var nl = JSON.parse(localStorage.getItem('nomi-lora') || '{}'); nl[io.mioTag] = v; localStorage.setItem('nomi-lora', JSON.stringify(nl)); } catch (e) {} }
+          toast(v ? 'Caposquadra: ' + v : 'Nome del caposquadra tolto');
+        }));
+        k3.appendChild(campoForm('Callsign del caposquadra (chi porta il LoRa)', cpr));
         k3.appendChild(el('small', 'hint', io.mioTag ? 'Adesso è il tag ' + io.mioTag.toUpperCase() + ' (potenza ' + io.tagPot + ' dBm): le bandiere contano il caposquadra, il beacon non serve. Usa un numero che nessun tag vero ha.' : 'Spento: il caposquadra, per essere contato dalle bandiere, deve avere un beacon.'));
         var dm = el('details'); dm.appendChild(el('summary', null, 'Lista dei tag a mano (prove)'));
         var sqi = el('input'); sqi.value = io.sq || ''; sqi.placeholder = 'es. r1,r2,r5'; sqi.autocapitalize = 'off';
@@ -1500,7 +1509,7 @@
         if (j.vittoria !== undefined && j.partita) { BANCO.vittoria = j.vittoria; BANCO.storia.push({ t: Date.now(), testo: 'VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') }); toast('🏆 VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') + '!'); try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch (e) {} }
         else if (j.oggetto) {
           BANCO.oggetti = BANCO.oggetti || {}; BANCO.oggetti[j.oggetto] = { stato: j.stato, lora: j.lora, f: j.f, lat: j.lat, lon: j.lon, t: Date.now() };
-          var tx = j.oggetto + ' ' + j.stato + ' vicino al LoRa ' + j.lora + (j.f ? ' (' + (j.f === 'blu' ? 'BLU' : 'ROSSI') + ')' : '');
+          var tx = j.oggetto + ' ' + j.stato + ': ' + (j.chi || 'LoRa ' + j.lora) + (j.f ? ' (' + (j.f === 'blu' ? 'BLU' : 'ROSSI') + ')' : '');
           BANCO.storia.push({ t: Date.now(), testo: tx }); toast('🧳 ' + tx);
         }
         else if (j.consegna) { BANCO.consegna = j.consegna; var cc = j.consegna; if (cc.valigetta || cc.chiave) toast('🧳 All\'HQ: ' + [cc.valigetta ? 'VALIGETTA' : '', cc.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') + (cc.da ? ' (portata dai ' + (cc.da === 'blu' ? 'BLU' : 'ROSSI') + ')' : '')); }
@@ -2824,6 +2833,24 @@
         if (v) v.ridisegna();
       });
     }));
+    // nomi (callsign) dei tag a bandiere e HQ, così sugli schermi compare "FISHER 30s" e non "R5 30s"
+    function mandaNomi(viaLora) {
+      toast('Leggo i nomi dei tag…');
+      beaconUnaVolta().then(function (reg) {
+        var m = {};
+        (reg || []).forEach(function (x) { if ((x.f === 'blu' || x.f === 'rossa') && x.n && x.gioc) { var g = String(x.gioc).toUpperCase(); if (g.indexOf('·') >= 0) g = g.split('·').pop(); m[(x.f === 'blu' ? 'b' : 'r') + x.n] = g.replace(/[,=]/g, ' ').trim().slice(0, 10); } });
+        try { var nl = JSON.parse(localStorage.getItem('nomi-lora') || '{}'); Object.keys(nl).forEach(function (k) { if (nl[k]) m[k] = String(nl[k]).toUpperCase().slice(0, 10); }); } catch (e) {}
+        var coppie = Object.keys(m).map(function (k) { return k + '=' + m[k]; });
+        if (!coppie.length) { toast('Nessun tag ha un nome: assegnali in Beacon prog'); return; }
+        var pezzi = [], cur = '';
+        coppie.forEach(function (c) { if ((cur + ',' + c).length > 85) { pezzi.push(cur); cur = c; } else cur = cur ? cur + ',' + c : c; });
+        if (cur) pezzi.push(cur);
+        var cmd = [];
+        pezzi.forEach(function (x) { if (!viaLora) cmd.push('nomi ' + x); cmd.push('cmd tutte nomi ' + x); });
+        cmd.forEach(function (c, i) { setTimeout(function () { bancoInvia(c); }, i * 1200); });
+        setTimeout(function () { toast(coppie.length + ' nomi inviati a bandiere e HQ'); }, cmd.length * 1200);
+      });
+    }
     // partita decisa dall'HQ (senza app per i giocatori)
     function disegnaPartita() {
       var r = el('div', 'carta lab-riga'), p = b.partita, viaLora = !(b.hq || b.avvio === 'HQ');
@@ -2837,6 +2864,7 @@
       var r0 = el('div', 'riga2');
       r0.appendChild(bottone('⏸ Pausa (trasporto)', 'piccolo', function () { bancoInvia('cmd tutte pausa 1'); toast('Bandiere in pausa: non contano e non suonano'); }));
       r0.appendChild(bottone('▶ VIA!', 'accent piccolo', function () { bancoInvia('cmd tutte pausa 0'); toast('VIA! Le bandiere contano'); }));
+      r0.appendChild(bottone('👤 Invia i nomi', 'piccolo', function () { mandaNomi(viaLora); }));
       r0.appendChild(bottone('🏥 Ospedale su tutte', 'piccolo', function () { bancoInvia('cmd tutte ospedale 1'); toast('Le bandiere fanno anche da ospedale (rigenerazione per chi le tiene)'); }));
       r0.appendChild(bottone('Ospedale spento', 'piccolo', function () { bancoInvia('cmd tutte ospedale 0'); }));
       r.appendChild(r0);
