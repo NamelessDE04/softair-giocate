@@ -370,6 +370,15 @@
       var c = normalizza(Object.assign({ id: id }, dati)); c.img = img || (cacheCampi[id] && cacheCampi[id].img) || ''; cacheCampi[id] = c; return c;
     });
   };
+  api.rinominaCampo = function (id, nome) { return db.collection('campi').doc(id).update({ nome: nome }).then(function () { if (cacheCampi[id]) cacheCampi[id].nome = nome; }); };
+  // copia completa (aree, collegamenti, segni, immagine); i QR no: la copia ne avrà di nuovi quando li stampi
+  api.copiaCampo = function (id, nome) {
+    return api.caricaCampo(id).then(function (c) {
+      var n = JSON.parse(JSON.stringify(c)), img = c.img; n.id = api.nuovoCampoId(); n.nome = nome;
+      delete n.qrHash; delete n.parti; delete n.imgVer; delete n.img;
+      return api.salvaCampo(n, img || null);
+    });
+  };
   api.eliminaCampo = function (id, parti) {
     var p = []; for (var i = 0; i < (parti || 0); i++) p.push(db.collection('campi/' + id + '/img').doc(String(i)).delete());
     return Promise.all(p).then(function () { delete cacheCampi[id]; return db.collection('campi').doc(id).delete(); });

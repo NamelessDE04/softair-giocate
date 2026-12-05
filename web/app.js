@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.97';
+  var VERSIONE = '0.98';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -3857,10 +3857,25 @@
     } else if (sez === 'cartine') {
       testata('Cartine');
       // da telefono (o senza il permesso di disegnarle) le cartine si possono solo esportare in PDF, così come sono
+      // copia e rinomina (chi gestisce le cartine, anche da telefono)
+      function copiaRinomina(cm, box) {
+        if (!P('mappe')) return;
+        box.appendChild(bottone('⧉ Copia', 'piccolo', function () {
+          var nm = prompt('Nome della copia', 'Copia di ' + cm.nome); if (!nm || !nm.trim()) return;
+          toast('Copio la cartina…');
+          S.copiaCampo(cm.id, nm.trim()).then(function () { toast('Copiata: ' + nm.trim()); }, errore);
+        }));
+        box.appendChild(bottone('✎ Rinomina', 'piccolo', function () {
+          var nm = prompt('Nuovo nome della cartina', cm.nome); if (!nm || !nm.trim() || nm.trim() === cm.nome) return;
+          S.rinominaCampo(cm.id, nm.trim()).then(function () { toast('Rinominata: ' + nm.trim()); }, errore);
+        }));
+      }
       if (!P('mappe') || window.innerWidth < 900) {
         app.appendChild(el('p', 'hint', 'Tocca una cartina per esportarla in PDF. Per modificarle serve il computer.'));
-        D.campi.filter(function (cm) { return cm.geo; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); }).forEach(function (cm) {
-          riga('📄 ' + cm.nome, (cm.punti || []).length + ' aree · PDF da navigazione', function () { pdfCartina(cm.id); });
+        D.campi.filter(function (cm) { return cm.geo || P('mappe'); }).sort(function (a, b) { return a.nome.localeCompare(b.nome); }).forEach(function (cm) {
+          if (cm.geo) riga('📄 ' + cm.nome, (cm.punti || []).length + ' aree · PDF da navigazione', function () { pdfCartina(cm.id); });
+          else app.appendChild(el('p', 'hint', cm.nome + ' (senza coordinate)'));
+          if (P('mappe')) { var az0 = el('div', 'riga-az'); copiaRinomina(cm, az0); app.appendChild(az0); }
         });
         if (!D.campi.filter(function (cm) { return cm.geo; }).length) app.appendChild(el('p', 'hint', 'Nessuna cartina con le coordinate.'));
         return;
@@ -3869,9 +3884,10 @@
       D.campi.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome); }).forEach(function (cm) {
         var r = riga(cm.nome, (cm.punti || []).length + ' aree' + (cm.geo ? '' : ' · senza coordinate'), function () { vai('mappa', cm.id); });
         // QR: dietro un tasto discreto
-        var piu = bottone('QR / PDF ▾', 'link', function () { az.hidden = !az.hidden; });
+        var piu = bottone('Copia · Rinomina · QR · PDF ▾', 'link', function () { az.hidden = !az.hidden; });
         app.appendChild(piu);
         var az = el('div', 'riga-az'); az.hidden = true;
+        copiaRinomina(cm, az);
         az.appendChild(bottone('Stampa i QR', 'piccolo', function () { vai('stampaQr', cm.id); }));
         if (cm.geo) az.appendChild(bottone('PDF cartina', 'piccolo', function () { pdfCartina(cm.id); }));
         az.appendChild(bottone('Posa i QR', 'piccolo', function () { vai('posa', cm.id); }));
