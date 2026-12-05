@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.9.0"
+#define VERSIONE "1.9.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1093,10 +1093,11 @@ void mandaTagHq() {
 }
 // ---- PARTITA decisa dall'HQ, senza app:
 // 1 = DUE BANDIERE: vince chi tiene tutte le bandiere insieme.
-// 2 = VALIGIA E CHIAVE: vince chi porta all'HQ la VALIGETTA (oggetto 1) e la CHIAVE (oggetto 2) insieme.
-//     Con un solo oggetto consegnato, lo schermo dell'HQ mostra dove sono le bandiere (UTM).
+// 2 = VALIGIA E CHIAVE: due obiettivi. 1) portare all'HQ la VALIGETTA (oggetto 1) e la CHIAVE (oggetto 2) insieme:
+//     l'obiettivo resta per sempre alla fazione che li ha portati. 2) tenere tutte le bandiere.
+//     Vince chi ha l'obiettivo degli oggetti E tiene tutte le bandiere.
 // A vittoria l'HQ manda "vittoria" a tutte le bandiere (sirena e scritta) e la ripete ogni 20 s.
-uint8_t partita = 0, vincitore = 0; int sogliaConsegna = -70; uint32_t ultimaVitt = 0;
+uint8_t partita = 0, vincitore = 0, missione = 0; int sogliaConsegna = -70; uint32_t ultimaVitt = 0;
 bool oggHq[3] = { false, false, false }; uint8_t chiConsegna = 0;
 void comando(String c);
 void controllaPartita() {
@@ -1104,11 +1105,12 @@ void controllaPartita() {
   if (!partita) return;
   if (vincitore) { if (ora - ultimaVitt > 20000) { ultimaVitt = ora; comando(String("cmd tutte vittoria ") + vincitore); } return; }
   uint8_t v = 0;
-  if (partita == 1) {
-    int n = 0; uint8_t o = 0; bool uguali = true;
-    for (int i = 0; i < nBand; i++) { Band &b = band[i]; if (b.base || ora - b.visto > 180000) continue; if (n == 0) o = b.owner; n++; if (b.owner == 0 || b.owner != o) uguali = false; }
-    if (n >= 2 && uguali && o) v = o;
-  } else {
+  // chi tiene tutte le bandiere (0 = nessuno)
+  int n = 0; uint8_t o = 0; bool uguali = true;
+  for (int i = 0; i < nBand; i++) { Band &b = band[i]; if (b.base || ora - b.visto > 180000) continue; if (n == 0) o = b.owner; n++; if (b.owner == 0 || b.owner != o) uguali = false; }
+  uint8_t tutte = n >= 2 && uguali ? o : 0;
+  if (partita == 1) v = tutte;
+  else {
     bool q[3] = { false, false, false }; int fb = 0, fr = 0;
     portENTER_CRITICAL(&muxHq);
     for (int i = 0; i < nTagHq; i++) {
@@ -1118,7 +1120,12 @@ void controllaPartita() {
     portEXIT_CRITICAL(&muxHq);
     if (fb != fr) chiConsegna = fb > fr ? 1 : 2;
     if (q[1] != oggHq[1] || q[2] != oggHq[2]) { oggHq[1] = q[1]; oggHq[2] = q[2]; esci("{\"consegna\":{\"valigetta\":" + String(q[1] ? "true" : "false") + ",\"chiave\":" + String(q[2] ? "true" : "false") + ",\"da\":" + jsonFaz(chiConsegna) + "}}"); }
-    if (q[1] && q[2]) v = chiConsegna ? chiConsegna : 1;
+    if (!missione && q[1] && q[2] && chiConsegna) {
+      missione = chiConsegna; pref.putUChar("missione", missione);
+      esci("{\"missione\":" + jsonFaz(missione) + "}");
+      registro(String("OBIETTIVO OGGETTI ai ") + nomeFaz(missione) + ": ora devono tenere tutte le bandiere");
+    }
+    if (missione && tutte == missione) v = missione;
   }
   if (v) {
     vincitore = v; ultimaVitt = ora; comando(String("cmd tutte vittoria ") + v);
@@ -1162,17 +1169,15 @@ void mostra() {
     oled.display(); return;
   }
   if (partita == 2) {
-    oled.setTextSize(1); oled.setCursor(0, 0); oled.print("PORTA QUI VALIGIA+CHIAVE");
-    oled.setCursor(0, 11); oled.print(String("VALIGETTA ") + (oggHq[1] ? "OK" : "--") + "  CHIAVE " + (oggHq[2] ? "OK" : "--"));
-    if (oggHq[1] || oggHq[2]) {
-      // premio per un oggetto consegnato: dove sono le bandiere
-      int y = 24;
-      for (int i = 0; i < nBand && y < 60; i++) {
-        Band &b = band[i]; if (b.base || !(b.lat || b.lon)) continue;
-        Utm u = aUtm(b.lat, b.lon); char t[32]; snprintf(t, sizeof(t), "%s E%06ld N%07ld", b.owner == 1 ? "BLU" : b.owner == 2 ? "ROS" : "NEU", (long)lround(u.E) % 1000000L, (long)lround(u.N));
-        oled.setCursor(0, y); oled.print(t); y += 12;
-      }
-    } else { oled.setCursor(0, 30); oled.print("Un oggetto qui:"); oled.setCursor(0, 40); oled.print("vedi dove sono"); oled.setCursor(0, 50); oled.print("le bandiere"); }
+    oled.setTextSize(1);
+    if (missione) {
+      String m = String("OGGETTI: ") + (missione == 1 ? "BLU" : "ROSSI"); oled.setCursor((128 - m.length() * 6) / 2, 0); oled.print(m);
+      String m2 = "manca: tutte le bandiere"; oled.setCursor((128 - m2.length() * 6) / 2, 10); oled.print(m2);
+    } else {
+      oled.setCursor(4, 0); oled.print("PORTA QUI VALIGETTA");
+      oled.setCursor(10, 10); oled.print(String("+ CHIAVE   ") + (oggHq[1] ? "V" : "-") + (oggHq[2] ? "C" : "-"));
+    }
+    for (int i = 0, y = 24; i < nBand && y < 60; i++) { Band &b = band[i]; if (b.base) continue; oled.setTextSize(2); oled.setCursor(0, y); oled.printf("%s %s", idTesto(b.id).c_str(), b.owner == 1 ? "BLU" : b.owner == 2 ? "ROS" : "---"); y += 20; }
     oled.display(); return;
   }
   if (partita == 1) {
@@ -1197,8 +1202,9 @@ void comando(String c) {
   String low = c; low.toLowerCase();
   if (low.startsWith("partita")) {   // partita 1 | partita 2 | partita 0 (spenta) | partita reset
     String v = low.substring(7); v.trim();
-    if (v == "reset" || v == "nuova") { vincitore = 0; oggHq[1] = oggHq[2] = false; comando("cmd tutte vittoria 0"); }
-    else { partita = constrain(v.toInt(), 0, 2); vincitore = 0; oggHq[1] = oggHq[2] = false; }
+    if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; comando("cmd tutte vittoria 0"); }
+    else { partita = constrain(v.toInt(), 0, 2); vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
+    pref.putUChar("missione", 0);
     pref.putUChar("partita", partita); pref.putInt("consegna", sogliaConsegna);
     registro(partita == 1 ? "PARTITA: due bandiere (vince chi le tiene tutte)" : partita == 2 ? "PARTITA: valigia e chiave all'HQ (consegna sopra " + String(sogliaConsegna) + " dBm)" : "partita spenta");
     esci("{\"partitaHq\":" + String(partita) + "}");
@@ -1230,7 +1236,7 @@ void comando(String c) {
 
 void setup() {
   avvioComune("HQ");
-  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70);
+  pref.begin("ac", false); partita = pref.getUChar("partita", 0); sogliaConsegna = pref.getInt("consegna", -70); missione = pref.getUChar("missione", 0);
   avviaBle("AC-HQ-" + idTesto(mioId));
   chatRipete = true;
   chatCb = [](const uint8_t *p, size_t n, float rssi) {
@@ -1270,7 +1276,7 @@ void loop() {
   // battito ogni 10 s: l'app capisce che l'HQ è vivo anche senza bandiere
   static uint32_t battito = 0;
   if (millis() - battito > 10000) { battito = millis(); esci("{\"hq\":\"" + idTesto(mioId) + "\",\"pacchetti\":" + String(nPacchetti) + ",\"scartati\":" + String(nScartati) + ",\"irq\":" + String(nIrq) + ",\"lora\":" + String(statoLoRa) + ",\"pmu\":\"" + pmuNome + "\",\"radio\":\"" + chipRadio + "\",\"diag\":\"" + diagnosi + "\",\"batt\":" + String(batteria()) +
-                     (gps.location.isValid() && gps.location.age() < 10000 && gps.hdop.hdop() < 3 ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) : String("")) + ",\"sat\":" + String(gps.satellites.value()) + ",\"partita\":" + String(partita) + ",\"vinto\":" + jsonFaz(vincitore) + "}"); }
+                     (gps.location.isValid() && gps.location.age() < 10000 && gps.hdop.hdop() < 3 ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) : String("")) + ",\"sat\":" + String(gps.satellites.value()) + ",\"partita\":" + String(partita) + ",\"vinto\":" + jsonFaz(vincitore) + ",\"missione\":" + jsonFaz(missione) + "}"); }
   if (!arrivato) { delay(5); return; }
   arrivato = false;
   uint8_t p[TESTA + 4 * MAX_TAG_PACCHETTO + 8 > 16 + CHAT_MAX ? TESTA + 4 * MAX_TAG_PACCHETTO + 8 : 16 + CHAT_MAX];

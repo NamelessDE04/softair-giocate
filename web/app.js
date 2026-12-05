@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.92';
+  var VERSIONE = '0.93';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -436,7 +436,7 @@
       ['cmd tutte test', 'tutte le bandiere: luci e cicalino 4 s'],
       ['msg RIENTRA B3', 'scritta grande sul display dell\'HQ per 6 secondi'],
       ['partita 1', 'partita DUE BANDIERE: l\'HQ dichiara vincitore chi le tiene tutte (sirena su tutte le bandiere)'],
-      ['partita 2', 'partita VALIGIA E CHIAVE: vince chi porta all\'HQ valigetta + chiave; con un solo oggetto l\'HQ mostra dove sono le bandiere'],
+      ['partita 2', 'partita VALIGIA E CHIAVE: chi porta all\'HQ valigetta + chiave prende l\'obiettivo (per sempre); vince se tiene anche tutte le bandiere'],
       ['partita reset', 'nuova manche: toglie la vittoria'],
       ['partita 0', 'nessuna partita (solo prova)'],
       ['consegna -70', 'quanto vicino all\'HQ va portato un oggetto per contare (dBm, -70 ≈ 2-3 m)'],
@@ -1451,6 +1451,7 @@
         var j = JSON.parse(s); j._t = Date.now();
         if (j.vittoria !== undefined && j.partita) { BANCO.vittoria = j.vittoria; BANCO.storia.push({ t: Date.now(), testo: 'VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') }); toast('🏆 VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') + '!'); try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch (e) {} }
         else if (j.consegna) { BANCO.consegna = j.consegna; var cc = j.consegna; if (cc.valigetta || cc.chiave) toast('🧳 All\'HQ: ' + [cc.valigetta ? 'VALIGETTA' : '', cc.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') + (cc.da ? ' (portata dai ' + (cc.da === 'blu' ? 'BLU' : 'ROSSI') + ')' : '')); }
+        else if (j.missione !== undefined && !j.hq) { BANCO.missione = j.missione; if (j.missione) toast('🧳 Obiettivo OGGETTI ai ' + (j.missione === 'blu' ? 'BLU' : 'ROSSI') + ': ora devono tenere tutte le bandiere'); }
         else if (j.partitaHq !== undefined) { BANCO.partita = j.partitaHq; if (!j.partitaHq) BANCO.vittoria = null; }
         else if (j.base) baseArriva(j);
         else if (j.bandiera && j.gpsFisso && BANCO.band[j.bandiera] && !BANCO.band[j.bandiera].gpsFisso) { toast('📡 Bandiera ' + j.bandiera + ': GPS agganciato, è sulla cartina'); bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
@@ -1472,7 +1473,7 @@
         else if (j.fallito) chatStato(j.fallito.seq, j.fallito.a, 'fallito');
         else if (j.lora && typeof j.lora === 'object') { CHAT.lora[j.lora.id] = Object.assign({}, j.lora, { _t: j._t }); }
         else if (j.hqtag) { BANCO.hqtag = BANCO.hqtag || {}; j.hqtag.forEach(function (t) { BANCO.hqtag[t.f + t.n] = { f: t.f, n: t.n, rssi: t.rssi, _t: j._t }; }); }
-        else if (j.hq) { BANCO.hq = j; BANCO.avvio = 'HQ'; if (j.partita !== undefined) { BANCO.partita = j.partita; BANCO.vittoria = j.vinto || null; } }
+        else if (j.hq) { BANCO.hq = j; BANCO.avvio = 'HQ'; if (j.partita !== undefined) { BANCO.partita = j.partita; BANCO.vittoria = j.vinto || null; BANCO.missione = j.missione || null; } }
         else if (j.tag != null) { if (!BANCO.avvio) BANCO.avvio = 'TAG'; BANCO.tag = j; }
       } catch (e) { BANCO.righe.push(hh + ' !! JSON non valido: ' + e.message); }
     }
@@ -2773,12 +2774,12 @@
     // partita decisa dall'HQ (senza app per i giocatori)
     function disegnaPartita() {
       var r = el('div', 'carta lab-riga'), p = b.partita;
-      r.appendChild(el('b', null, '🎯 Partita: ' + (p === 1 ? 'DUE BANDIERE (vince chi le tiene tutte)' : p === 2 ? 'VALIGIA E CHIAVE all\'HQ' : 'nessuna (solo prova)') + (b.vittoria ? ' · VITTORIA ' + (b.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '')));
+      r.appendChild(el('b', null, '🎯 Partita: ' + (p === 1 ? 'DUE BANDIERE (vince chi le tiene tutte)' : p === 2 ? 'VALIGIA E CHIAVE all\'HQ + tutte le bandiere' + (b.missione ? ' · oggetti ai ' + (b.missione === 'blu' ? 'BLU' : 'ROSSI') : '') : 'nessuna (solo prova)') + (b.vittoria ? ' · VITTORIA ' + (b.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '')));
       if (p === 2 && b.consegna) r.appendChild(el('small', null, 'All\'HQ adesso: ' + ([b.consegna.valigetta ? 'VALIGETTA' : '', b.consegna.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') || 'niente')));
       var r2 = el('div', 'riga2');
       r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { bancoInvia('partita 1'); setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); b.partita = 1; b.vittoria = null; toast('Partita: due bandiere, bandiere NEUTRE'); disegnaLista(); }));
-      r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { bancoInvia('partita 2'); b.partita = 2; b.vittoria = null; toast('Partita: valigia e chiave. Dai il colore alle bandiere qui sotto.'); disegnaLista(); }));
-      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { bancoInvia('partita reset'); b.vittoria = null; if (b.partita === 1) setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); toast('Nuova manche'); disegnaLista(); }));
+      r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { bancoInvia('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Partita: valigia e chiave. Dai il colore alle bandiere qui sotto.'); disegnaLista(); }));
+      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { bancoInvia('partita reset'); b.vittoria = null; b.missione = null; if (b.partita === 1) setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); toast('Nuova manche'); disegnaLista(); }));
       r2.appendChild(bottone('Spegni partita', 'piccolo', function () { bancoInvia('partita 0'); b.partita = 0; b.vittoria = null; disegnaLista(); }));
       r.appendChild(r2); lista.appendChild(r);
     }
