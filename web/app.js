@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.94';
+  var VERSIONE = '0.95';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -453,6 +453,7 @@
       ['chat d 1A2B testo', 'messaggio diretto a un LoRa'],
       ['storia', 'ridà gli ultimi messaggi ricevuti'],
       ['invia', 'manda subito la posizione'],
+      ['cmd tutte pausa 0', 'dal campo, via radio: comando alle bandiere (qui VIA!). "cmd tutte partita reset" = nuova manche all\'HQ'],
       ['tag r5', 'il LoRa fa anche da tag (rosso 5): le bandiere contano il caposquadra. "tag r5 4" = con potenza 0 dBm (0-7); "tag -" = spento'],
       ['notte 1', 'schermo da notte (notte 0 = giorno)'],
       ['livello 1', 'quanto è scura la notte: 1 scurissima, 2 media, 3 chiara'],
@@ -1442,8 +1443,52 @@
     if (prima && x.rinati > prima.rinati) BANCO.storia.push({ t: Date.now(), testo: 'Base ' + (f === 'blu' ? 'BLU' : 'ROSSA') + ': rigenerati ' + x.rinati });
   }
   try { BANCO.patCfg = JSON.parse(localStorage.getItem('ac-pattuglie') || '{}') || {}; } catch (e) {}
+  // ---- CRONOLOGIA: tutto quello che passa sul cavo/Bluetooth, con data e ora al millisecondo, salvato nel browser
+  // (IndexedDB, sopravvive a una chiusura) e, se scelto, scritto anche in un file sul PC mentre arriva.
+  var CRONO = { db: null, buf: [], n: 0, file: null, aperto: false };
+  function cronoApri() {
+    if (CRONO.aperto || !window.indexedDB) return; CRONO.aperto = true;
+    try {
+      var r = indexedDB.open('ac-cronologia', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('righe', { autoIncrement: true }); };
+      r.onsuccess = function () { CRONO.db = r.result; var c = CRONO.db.transaction('righe').objectStore('righe').count(); c.onsuccess = function () { CRONO.n = c.result; }; };
+    } catch (e) {}
+  }
+  function cronoRiga(s, da) {
+    cronoApri();
+    var d = new Date(), z = function (n, k) { return ('00' + n).slice(-(k || 2)); };
+    var ts = d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()) + '.' + z(d.getMilliseconds(), 3);
+    CRONO.buf.push(ts + '\t' + (BANCO.via || '-') + '\t' + (BANCO.avvio || '?') + '\t' + (da === '>>' ? 'INVIATO' : da === '##' ? 'APP' : 'RICEVUTO') + '\t' + s);
+  }
+  setInterval(function () {
+    if (!CRONO.buf.length) return;
+    var b = CRONO.buf; CRONO.buf = [];
+    if (CRONO.db) { try { var tx = CRONO.db.transaction('righe', 'readwrite'), st = tx.objectStore('righe'); b.forEach(function (x) { st.add(x); }); CRONO.n += b.length; } catch (e) {} }
+    if (CRONO.file) CRONO.file.write(b.join('\n') + '\n').catch(function () { CRONO.file = null; toast('File della cronologia chiuso: continuo a salvare nel browser'); });
+  }, 2000);
+  function cronoScarica() {
+    if (!CRONO.db) { toast('Cronologia vuota'); return; }
+    var q = CRONO.db.transaction('righe').objectStore('righe').getAll();
+    q.onsuccess = function () {
+      var testa = '# Airsoft Conflict - cronologia del banco (app ' + VERSIONE + ')\n# data_ora\tvia\tdispositivo\tdirezione\triga\n';
+      var bl = new Blob([testa + q.result.join('\n') + '\n'], { type: 'text/plain' }), a = document.createElement('a'), d = new Date();
+      a.href = URL.createObjectURL(bl); a.download = 'cronologia-' + d.toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    };
+  }
+  function cronoSvuota() { if (CRONO.db && confirm('Cancello la cronologia salvata nel browser (' + CRONO.n + ' righe)? Scaricala prima.')) { CRONO.db.transaction('righe', 'readwrite').objectStore('righe').clear(); CRONO.n = 0; toast('Cronologia svuotata'); } }
+  function cronoSuFile() {
+    if (!window.showSaveFilePicker) { toast('Questo browser non scrive file in diretta: usa "Scarica" alla fine (resta comunque salvata nel browser)'); return; }
+    var d = new Date();
+    window.showSaveFilePicker({ suggestedName: 'cronologia-' + d.toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt' }).then(function (h) { return h.createWritable(); }).then(function (w) {
+      // il file si completa alla chiusura ("Ferma file"); intanto tutto resta anche nel browser
+      CRONO.file = { write: function (t) { return w.write(t); } }; CRONO.wr = w;
+      toast('Scrivo la cronologia nel file: chiudilo con "Ferma file" a fine giornata');
+    }).catch(function () {});
+  }
+  function cronoFermaFile() { if (CRONO.wr) { CRONO.wr.close().then(function () { toast('File della cronologia salvato'); }); CRONO.wr = null; CRONO.file = null; } }
   function bancoRiga(s, da) {
     s = String(s).replace(/\s+$/, ''); if (!s) return;
+    cronoRiga(s, da);
     var t = new Date(), hh = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2);
     BANCO.righe.push(hh + (da ? ' ' + da + ' ' : ' ') + s); if (BANCO.righe.length > 500) BANCO.righe.splice(0, BANCO.righe.length - 500);
     if (!da && s.charAt(0) === '>' && /mortaio/i.test(s)) { BANCO.visto.colpo = 1; BANCO.storia.push({ t: Date.now(), testo: s.slice(1).trim() }); }   // bandiera collegata direttamente via USB
@@ -2774,7 +2819,9 @@
     }));
     // partita decisa dall'HQ (senza app per i giocatori)
     function disegnaPartita() {
-      var r = el('div', 'carta lab-riga'), p = b.partita;
+      var r = el('div', 'carta lab-riga'), p = b.partita, viaLora = !(b.hq || b.avvio === 'HQ');
+      function aHq(c) { bancoInvia(viaLora ? 'cmd tutte ' + c : c); }
+      if (viaLora) r.appendChild(el('small', null, '📡 Comandi via radio dal LoRa caposquadra: arrivano a bandiere e HQ anche da lontano. Le risposte delle bandiere compaiono qui sotto.'));
       r.appendChild(el('b', null, '🎯 Partita: ' + (p === 1 ? 'DUE BANDIERE (vince chi le tiene tutte)' : p === 2 ? 'VALIGIA E CHIAVE all\'HQ + tutte le bandiere' + (b.missione ? ' · oggetti ai ' + (b.missione === 'blu' ? 'BLU' : 'ROSSI') : '') : 'nessuna (solo prova)') + (b.vittoria ? ' · VITTORIA ' + (b.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '')));
       if (p === 2 && b.consegna) r.appendChild(el('small', null, 'All\'HQ adesso: ' + ([b.consegna.valigetta ? 'VALIGETTA' : '', b.consegna.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') || 'niente')));
       var r2 = el('div', 'riga2');
@@ -2784,11 +2831,23 @@
       r0.appendChild(bottone('⏸ Pausa (trasporto)', 'piccolo', function () { bancoInvia('cmd tutte pausa 1'); toast('Bandiere in pausa: non contano e non suonano'); }));
       r0.appendChild(bottone('▶ VIA!', 'accent piccolo', function () { bancoInvia('cmd tutte pausa 0'); toast('VIA! Le bandiere contano'); }));
       r.appendChild(r0);
-      r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { bancoInvia('partita 1'); setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); setTimeout(function () { bancoInvia('cmd tutte pausa 1'); }, 1600); b.partita = 1; b.vittoria = null; toast('Due bandiere: NEUTRE e in pausa. Piazzale, poi ▶ VIA!'); disegnaLista(); }));
-      r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { bancoInvia('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Partita: valigia e chiave. Dai il colore alle bandiere qui sotto.'); disegnaLista(); }));
-      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { bancoInvia('partita reset'); b.vittoria = null; b.missione = null; if (b.partita === 1) setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); setTimeout(function () { bancoInvia('cmd tutte pausa 1'); }, 1600); toast('Nuova manche: bandiere in pausa. Spostale, poi ▶ VIA!'); disegnaLista(); }));
-      r2.appendChild(bottone('Spegni partita', 'piccolo', function () { bancoInvia('partita 0'); b.partita = 0; b.vittoria = null; disegnaLista(); }));
-      r.appendChild(r2); lista.appendChild(r);
+      r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { aHq('partita 1'); b.partita = 1; b.vittoria = null; toast('Due bandiere: NEUTRE e in pausa. Piazzale, poi ▶ VIA!'); disegnaLista(); }));
+      r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { aHq('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Valigia e chiave: bandiere in pausa. Dai il colore alle bandiere, poi ▶ VIA!'); disegnaLista(); }));
+      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { aHq('partita reset'); b.vittoria = null; b.missione = null; toast('Nuova manche: bandiere in pausa. Spostale, poi ▶ VIA!'); disegnaLista(); }));
+      r2.appendChild(bottone('Spegni partita', 'piccolo', function () { aHq('partita 0'); b.partita = 0; b.vittoria = null; disegnaLista(); }));
+      r.appendChild(r2);
+      if (viaLora) {
+        var ris = BANCO.storia.filter(function (x) { return /^Risposta via radio/.test(x.testo) && Date.now() - x.t < 120000; }).slice(-4);
+        ris.forEach(function (x) { r.appendChild(el('small', null, '↩ ' + x.testo.replace('Risposta via radio da ', ''))); });
+      } else {
+        var r3 = el('div', 'riga2');
+        r3.appendChild(el('small', null, '📼 Cronologia: ' + CRONO.n + ' righe' + (CRONO.wr ? ' · scrivo nel file' : '')));
+        r3.appendChild(bottone('Scarica', 'mini', cronoScarica));
+        if (!CRONO.wr) r3.appendChild(bottone('Scrivi in un file', 'mini', cronoSuFile)); else r3.appendChild(bottone('Ferma file', 'mini', cronoFermaFile));
+        r3.appendChild(bottone('Svuota', 'mini', cronoSvuota));
+        r.appendChild(r3);
+      }
+      lista.appendChild(r);
     }
     function disegnaBasi() {
       Object.keys(b.basi).sort().forEach(function (id) {
@@ -2813,7 +2872,7 @@
       stato.textContent = b.via ? 'Collegato via ' + b.via + (b.avvio ? ' · ' + b.avvio : '') + ' · bandiere: ' + ids.length + (b.hq && b.hq.lat ? ' · HQ col GPS' : '') : 'Non collegato';
       stato.className = 'banco-stato' + (b.via ? ' ok' : '');
       lista.innerHTML = '';
-      if (b.hq || b.avvio === 'HQ') disegnaPartita();
+      if (b.hq || b.avvio === 'HQ' || b.avvio === 'LORA') disegnaPartita();
       disegnaBasi();
       ids.forEach(function (id) {
         var j = b.band[id], p = posDi(id), r = el('div', 'carta lab-riga');

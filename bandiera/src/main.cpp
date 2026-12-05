@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.9.2"
+#define VERSIONE "1.9.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1218,8 +1218,10 @@ void comando(String c) {
   String low = c; low.toLowerCase();
   if (low.startsWith("partita")) {   // partita 1 | partita 2 | partita 0 (spenta) | partita reset
     String v = low.substring(7); v.trim();
-    if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; comando("cmd tutte vittoria 0"); }
+    if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
     else { partita = constrain(v.toInt(), 0, 2); vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
+    // si prepara la manche: via la vittoria, (due bandiere: tutte NEUTRE), tutte IN PAUSA fino al "VIA!"
+    if (partita) { comando("cmd tutte vittoria 0"); delay(150); if (partita == 1) { comando("cmd tutte reset"); delay(150); } comando("cmd tutte pausa 1"); }
     pref.putUChar("missione", 0);
     pref.putUChar("partita", partita); pref.putInt("consegna", sogliaConsegna);
     registro(partita == 1 ? "PARTITA: due bandiere (vince chi le tiene tutte)" : partita == 2 ? "PARTITA: valigia e chiave all'HQ (consegna sopra " + String(sogliaConsegna) + " dBm)" : "partita spenta");
@@ -1304,6 +1306,15 @@ void loop() {
   if (st != RADIOLIB_ERR_NONE || len < 5 || p[0] != 'A' || p[1] != 'C') { nScartati++; registro("pacchetto scartato (err " + String(st) + ", " + String(len) + " byte, " + String((int)rs) + " dBm)"); return; }
   nPacchetti++;
   uint16_t id = (p[3] << 8) | p[4];
+  if (p[2] == T_CMD && len > 5) {
+    uint16_t a = (p[3] << 8) | p[4];
+    if (a == 0xFFFF || a == mioId) {
+      p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); String tl = t; tl.toLowerCase();
+      registro("comando via radio da un LoRa: " + t + " (" + String((int)rs) + " dBm)");
+      if (tl.startsWith("partita")) comando(t);
+    }
+    return;
+  }
   if (p[2] == T_RISP) {
     p[min(len, sizeof(p) - 1)] = 0;
     String t = String((char *)p + 5); t.replace("\"", "'");
@@ -1517,6 +1528,17 @@ void comandoPat(const String &c0) {
   if (low.startsWith("chat ")) { chatDaApp(c, miaFaz, nomeVisto()); return; }
   // prova a mano: "lum 0 241 64" = contrasto (0-255), precarica (1-255), VCOMH (0, 32, 48, 64). Non si salva: per trovare i valori giusti
   if (low.startsWith("squadra")) { String t = c.substring(7); t.trim(); if (t == "-") t = ""; t.toLowerCase(); t.replace(" ", ""); leggiSquadra(t); pref.putString("sq", t); stato(); return; }
+  if (low.startsWith("cmd ")) {   // dal campo: cmd <id|tutte> <comando> -> alle bandiere (e all'HQ per "partita ...")
+    String resto = c.substring(4); resto.trim(); int sp = resto.indexOf(' ');
+    if (sp < 0) { esci("{\"log\":\"uso: cmd <id|tutte> <comando>\"}"); return; }
+    String chi = resto.substring(0, sp), cosa = resto.substring(sp + 1); cosa.trim();
+    uint16_t a = chi.equalsIgnoreCase("tutte") ? 0xFFFF : (uint16_t)strtoul(chi.c_str(), nullptr, 16);
+    uint8_t q[110]; q[0] = 'A'; q[1] = 'C'; q[2] = T_CMD; q[3] = a >> 8; q[4] = a & 0xFF;
+    int n = min((int)cosa.length(), 100); memcpy(q + 5, cosa.c_str(), n);
+    int st = trasmetti(q, 5 + n); radio.startReceive();
+    esci("{\"log\":\"comando a " + (a == 0xFFFF ? String("tutte") : idTesto(a)) + ": " + cosa + (st == RADIOLIB_ERR_NONE ? " (inviato)" : " (ERRORE LoRa)") + "\"}");
+    return;
+  }
   if (low.startsWith("tag")) {   // tag r5 [potenza 0-7] | tag -
     String t = low.substring(3); t.trim(); int sp = t.indexOf(' ');
     String a = sp > 0 ? t.substring(0, sp) : t;
@@ -1595,7 +1617,11 @@ void loop() {
     int st = radio.readData(p, min(len, sizeof(p)));
     float rs = radio.getRSSI();
     radio.startReceive();
-    if (st == RADIOLIB_ERR_NONE) chatRicevi(p, min(len, sizeof(p)), rs);
+    if (st == RADIOLIB_ERR_NONE && !chatRicevi(p, min(len, sizeof(p)), rs) && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_RISP) {
+      uint16_t id = (p[3] << 8) | p[4]; p[min(len, sizeof(p) - 1)] = 0;
+      String t = String((char *)p + 5); t.replace("\"", "'");
+      esci("{\"risposta\":\"" + idTesto(id) + "\",\"testo\":\"" + t + "\",\"rssiLora\":" + String((int)rs) + "}");
+    }
   }
   chatLoop(); chatRiprova();
   bool vedoMsg = msgNuovo && millis() - msgDa < 60000;
