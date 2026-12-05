@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.88';
+  var VERSIONE = '0.89';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -1423,7 +1423,7 @@
   var OGGETTI = ['', 'VALIGETTA', 'CHIAVE', 'VIP'];
   function baseArriva(j) {
     var id = j.bandiera || j.base, f = j.bandiera ? j.base : j.f, prima = BANCO.basi[id];
-    var x = { id: id, f: f, attesa: j.attesa || 0, rinati: j.rinati || 0, puzzle: j.puzzle || 0, vitt: !!j.vitt, tag: j.tag || [], batt: j.batt, soglia: j.soglia, tempoRig: j.tempoRig, _t: j._t || Date.now() };
+    var x = { id: id, f: f, attesa: j.attesa || 0, rinati: j.rinati || 0, puzzle: j.puzzle || 0, vitt: !!j.vitt, tag: j.tag || [], batt: j.batt, soglia: j.soglia, tempoRig: j.tempoRig, lat: j.lat || 0, lon: j.lon || 0, _t: j._t || Date.now() };
     x.ogg = x.tag.filter(function (t) { return t.f === 'oggetto' && t.rssi >= x.soglia; }).map(function (t) { return OGGETTI[t.n] || ('OGG ' + t.n); });
     BANCO.basi[id] = x; delete BANCO.band[id];
     if (j.bandiera) BANCO.avvio = 'BANDIERA';
@@ -2743,6 +2743,8 @@
     var lista = el('div', 'lab-lista'); app.appendChild(lista);
     var v = null, tocca = null, colpi = [];
     function posDi(id) { var j = b.band[id]; if (j && j.gpsFisso && j.lat) return { lat: j.lat, lon: j.lon, gps: true }; var p = LS.pos[cid + '/' + id]; return p ? { lat: p.lat, lon: p.lon, gps: false } : null; }
+    // base: la posizione messa a mano vince sul GPS (il GPS serve solo se non l'hai messa)
+    function posBase(id) { var p = LS.pos[cid + '/' + id]; if (p) return { lat: p.lat, lon: p.lon, gps: false }; var x = b.basi[id]; return x && x.lat ? { lat: x.lat, lon: x.lon, gps: true } : null; }
     function scegli(msg, cb) { tocca = cb; mapBox.classList.add('scegli'); mapBox.scrollIntoView({ behavior: 'smooth' }); toast(msg); }
     azioni.appendChild(bottone('🔇 Silenzia tutte', '', function () { LS.muto = LS.muto || {}; Object.keys(b.band).forEach(function (id) { LS.muto[id] = true; }); salva(); bancoInvia('cmd tutte muto 1'); toast('Cicalini spenti su tutte le bandiere'); disegnaLista(); }));
     azioni.appendChild(bottone('✹ Simula un colpo di mortaio', 'accent', function () {
@@ -2766,6 +2768,8 @@
         r.appendChild(el('small', null, 'Oggetti nella base: ' + (x.ogg.length ? x.ogg.join(', ') : 'nessuno') + (x.puzzle && !x.vitt ? ' · puzzle ' + x.puzzle + '%' : '')));
         var r2 = el('div', 'riga2');
         [30, 60, 90].forEach(function (s2) { r2.appendChild(bottone('Attesa ' + s2 + ' s', 'piccolo' + (x.tempoRig === s2 ? ' accent' : ''), function () { bancoInvia('cmd ' + id + ' attesa ' + s2); toast('Rigenerazione dopo ' + s2 + ' s'); })); });
+        var pb = posBase(id);
+        r2.appendChild(bottone(pb && !pb.gps ? '📍 Spostala' : '📍 Mettila qui', 'piccolo', function () { scegli('Tocca dove si trova la base ' + id, function (pt) { LS.pos[cid + '/' + id] = { lat: pt.lat, lon: pt.lon }; salva(); if (v) v.ridisegna(); disegnaLista(); }); }));
         r2.appendChild(bottone('Azzera base', 'piccolo', function () { if (confirm('Azzero la base ' + id + ' (vittoria, conteggi)?')) bancoInvia('cmd ' + id + ' reset'); }));
         r2.appendChild(bottone('Torna bandiera', 'piccolo', function () { bancoInvia('cmd ' + id + ' base -'); delete b.basi[id]; toast(id + ' torna bandiera'); }));
         r.appendChild(r2); lista.appendChild(r);
@@ -2806,6 +2810,10 @@
           sim: '⚑', nome: id + (p.gps ? '' : ' (a mano)'), sotto: now - j._t > 60000 ? 'nessun segnale' : 'B' + (j.blu || 0) + ' · R' + (j.rossi || 0) });
       });
       if (b.hq && b.hq.lat) out.push({ tipo: 'area', lat: b.hq.lat, lon: b.hq.lon, r: 12, colore: '#c9a227', sim: 'HQ', nome: 'HQ' });
+      Object.keys(b.basi || {}).forEach(function (id) {
+        var x = b.basi[id], p = posBase(id); if (!p) return;
+        out.push({ tipo: 'area', lat: p.lat, lon: p.lon, r: 8, colore: COLORI[x.f] || '#9a9a8a', sim: '⛺', nome: 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + (p.gps ? '' : ' (a mano)'), sotto: x.vitt ? 'VITTORIA' : 'rigenerati ' + x.rinati + (x.ogg.length ? ' · ' + x.ogg.join('+') : '') });
+      });
       Object.keys(b.pat || {}).forEach(function (id, i) { var p = b.pat[id]; if (p.fix && p.lat) out.push({ tipo: 'pallino', lat: p.lat, lon: p.lon, colore: COLORI.blu, nome: 'P' + (i + 1) }); });
       colpi.filter(function (c) { return now - c.t < 120000; }).forEach(function (c) { out.push({ tipo: 'area', lat: c.lat, lon: c.lon, r: ES_R.letale, colore: '#ff5a1f', sim: '✹', nome: 'colpo' }); });
       return out;
