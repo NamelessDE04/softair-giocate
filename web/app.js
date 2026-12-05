@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.04';
+  var VERSIONE = '1.05';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1458,6 +1458,9 @@
     if (prima && x.rinati > prima.rinati) BANCO.storia.push({ t: Date.now(), testo: 'Base ' + (f === 'blu' ? 'BLU' : 'ROSSA') + ': rigenerati ' + x.rinati });
   }
   try { BANCO.patCfg = JSON.parse(localStorage.getItem('ac-pattuglie') || '{}') || {}; } catch (e) {}
+  // ---- lo storico eventi resta sul dispositivo: se il PC si spegne di colpo, alla riaccensione è ancora lì
+  try { var st0 = JSON.parse(localStorage.getItem('banco-storia') || '[]'); if (Array.isArray(st0) && st0.length && Date.now() - st0[st0.length - 1].t < 12 * 3600e3) BANCO.storia = st0; } catch (e) {}
+  setInterval(function () { try { localStorage.setItem('banco-storia', JSON.stringify(BANCO.storia.slice(-500))); } catch (e) {} }, 5000);
   // ---- CRONOLOGIA: tutto quello che passa sul cavo/Bluetooth, con data e ora al millisecondo, salvato nel browser
   // (IndexedDB, sopravvive a una chiusura) e, se scelto, scritto anche in un file sul PC mentre arriva.
   var CRONO = { db: null, buf: [], n: 0, file: null, aperto: false };
