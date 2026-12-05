@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.93';
+  var VERSIONE = '0.94';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -438,6 +438,7 @@
       ['partita 1', 'partita DUE BANDIERE: l\'HQ dichiara vincitore chi le tiene tutte (sirena su tutte le bandiere)'],
       ['partita 2', 'partita VALIGIA E CHIAVE: chi porta all\'HQ valigetta + chiave prende l\'obiettivo (per sempre); vince se tiene anche tutte le bandiere'],
       ['partita reset', 'nuova manche: toglie la vittoria'],
+      ['cmd tutte pausa 1', 'bandiere IN PAUSA: non contano e non suonano (per spostarle); "cmd tutte pausa 0" = VIA!'],
       ['partita 0', 'nessuna partita (solo prova)'],
       ['consegna -70', 'quanto vicino all\'HQ va portato un oggetto per contare (dBm, -70 ≈ 2-3 m)'],
       ['qr testo', 'mostra un QR sul display (qr - lo toglie)'],
@@ -2777,9 +2778,15 @@
       r.appendChild(el('b', null, '🎯 Partita: ' + (p === 1 ? 'DUE BANDIERE (vince chi le tiene tutte)' : p === 2 ? 'VALIGIA E CHIAVE all\'HQ + tutte le bandiere' + (b.missione ? ' · oggetti ai ' + (b.missione === 'blu' ? 'BLU' : 'ROSSI') : '') : 'nessuna (solo prova)') + (b.vittoria ? ' · VITTORIA ' + (b.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '')));
       if (p === 2 && b.consegna) r.appendChild(el('small', null, 'All\'HQ adesso: ' + ([b.consegna.valigetta ? 'VALIGETTA' : '', b.consegna.chiave ? 'CHIAVE' : ''].filter(Boolean).join(' + ') || 'niente')));
       var r2 = el('div', 'riga2');
-      r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { bancoInvia('partita 1'); setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); b.partita = 1; b.vittoria = null; toast('Partita: due bandiere, bandiere NEUTRE'); disegnaLista(); }));
+      var pausate = Object.keys(b.band).filter(function (id) { return b.band[id].pausa; }).length, nb = Object.keys(b.band).length;
+      if (nb) r.appendChild(el('small', null, pausate === nb ? '⏸ Tutte le bandiere sono IN PAUSA: spostale tranquillo, poi ▶ VIA!' : pausate ? '⏸ ' + pausate + ' bandiere su ' + nb + ' in pausa' : '▶ Bandiere in gioco'));
+      var r0 = el('div', 'riga2');
+      r0.appendChild(bottone('⏸ Pausa (trasporto)', 'piccolo', function () { bancoInvia('cmd tutte pausa 1'); toast('Bandiere in pausa: non contano e non suonano'); }));
+      r0.appendChild(bottone('▶ VIA!', 'accent piccolo', function () { bancoInvia('cmd tutte pausa 0'); toast('VIA! Le bandiere contano'); }));
+      r.appendChild(r0);
+      r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { bancoInvia('partita 1'); setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); setTimeout(function () { bancoInvia('cmd tutte pausa 1'); }, 1600); b.partita = 1; b.vittoria = null; toast('Due bandiere: NEUTRE e in pausa. Piazzale, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { bancoInvia('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Partita: valigia e chiave. Dai il colore alle bandiere qui sotto.'); disegnaLista(); }));
-      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { bancoInvia('partita reset'); b.vittoria = null; b.missione = null; if (b.partita === 1) setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); toast('Nuova manche'); disegnaLista(); }));
+      r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { bancoInvia('partita reset'); b.vittoria = null; b.missione = null; if (b.partita === 1) setTimeout(function () { bancoInvia('cmd tutte reset'); }, 800); setTimeout(function () { bancoInvia('cmd tutte pausa 1'); }, 1600); toast('Nuova manche: bandiere in pausa. Spostale, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('Spegni partita', 'piccolo', function () { bancoInvia('partita 0'); b.partita = 0; b.vittoria = null; disegnaLista(); }));
       r.appendChild(r2); lista.appendChild(r);
     }
@@ -2837,7 +2844,7 @@
       Object.keys(b.band).sort().forEach(function (id) {
         var j = b.band[id], p = posDi(id); if (!p) return;
         out.push({ tipo: 'area', lat: p.lat, lon: p.lon, r: ES_R.letale, colore: j.owner ? COLORI[j.owner] : '#9a9a8a', pct: j.conq && j.pct ? j.pct : 0, colConq: COLORI[j.conq] || '#fff', contesa: !!j.contesa,
-          sim: '⚑', nome: id + (p.gps ? '' : ' (a mano)'), sotto: now - j._t > 60000 ? 'nessun segnale' : 'B' + (j.blu || 0) + ' · R' + (j.rossi || 0) });
+          sim: '⚑', nome: id + (p.gps ? '' : ' (a mano)'), sotto: now - j._t > 60000 ? 'nessun segnale' : j.pausa ? 'IN PAUSA' : 'B' + (j.blu || 0) + ' · R' + (j.rossi || 0) });
       });
       if (b.hq && b.hq.lat) out.push({ tipo: 'area', lat: b.hq.lat, lon: b.hq.lon, r: 12, colore: '#c9a227', sim: 'HQ', nome: 'HQ' });
       Object.keys(b.basi || {}).forEach(function (id) {
