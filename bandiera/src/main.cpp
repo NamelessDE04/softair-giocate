@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.8.0"
+#define VERSIONE "1.8.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -449,7 +449,9 @@ bool muto = false, buzBasso = BUZZER_BASSO;
 // stato della conquista
 uint8_t owner = 0, progF = 0; float prog = 0; bool contesa = false;
 uint8_t blu = 0, rossi = 0;
-uint32_t bipLungoFino = 0, testFino = 0;
+uint32_t bipLungoFino = 0, testFino = 0, gpsBipFino = 0;
+// GPS in breve per lo schermo: fisso = media pronta, n/10 = sta facendo la media, cerco = nessun fix (con i satelliti visti)
+String gpsBreve() { return posFissa() ? String("GPS OK") : gps.location.isValid() ? "GPS " + String(nPos) + "/10" : "GPS.. " + String(gps.satellites.value()) + "s"; }
 
 // ---- BASE (rigenerazione + puzzle): la stessa scatola fa da base di una fazione ("base blu" / "base rossa" / "base -")
 // Rigenerazione: un giocatore della fazione della base resta nell'area per "attesa" secondi -> bip lungo "VAI".
@@ -618,6 +620,7 @@ void suona() {
     else on = (d % 1000) < 450 && ((d % 1000) / 150) % 2 == 0;           // tre bip al secondo
   }
   else if (ora < bipLungoFino || ora < testFino) on = (ora < bipLungoFino) || ((ora / 250) % 2);
+  else if (ora < gpsBipFino) on = ((gpsBipFino - ora) / 120) % 2;     // posizione agganciata: due bip corti
   else if (base && vittoria) on = (ora % 1000) < 600;                    // vittoria: sirena
   else if (base && puzzleDa) on = (ora % 2000) < 60;                     // puzzle completo, si aspetta: un bip ogni 2 s
   else if (contesa) on = (ora % 300) < 80;
@@ -721,7 +724,8 @@ void aggiornaDisplay() {
     String pz = String(oggQui[1] ? "VAL+" : "val ") + (oggQui[2] ? "CHI+" : "chi ") + (oggQui[3] ? "VIP+" : "vip ");
     if (puzzleDa) pz = "PUZZLE " + String(puzzlePct()) + "%";
     centrato(pz, 44, 1);
-    iconaBatt(0, 56); if (muto) { oled.setCursor(128 - 24, 56); oled.print("MUTO"); }
+    int xb = iconaBatt(0, 56); String g = gpsBreve(); oled.setCursor(xb + 6, 56); oled.print(g);
+    if (muto) { oled.setCursor(128 - 24, 56); oled.print("MUTO"); }
     oled.display(); return;
   }
   uint16_t chiV = 0; int dV = piuVicina(chiV); bool vicina = dV >= 0 && dV < DIST_MIN;
@@ -730,8 +734,9 @@ void aggiornaDisplay() {
     bool fis = posFissa(), ok = fis || gps.location.isValid();
     double la = fis ? mLat : gps.location.lat(), lo = fis ? mLon : gps.location.lng();
     centrato("BANDIERA", 0, 1);
-    iconaBatt(0, 56);
-    if (!ok) { centrato("NO GPS", 24, 2); oled.display(); return; }
+    int xb = iconaBatt(0, 56);
+    if (!ok) { centrato("NO GPS", 24, 2); String c = "cerco, " + String(gps.satellites.value()) + " sat"; oled.setCursor(128 - c.length() * 6, 56); oled.print(c); oled.display(); return; }
+    if (!fis) { String c = "media " + String(nPos) + "/10"; oled.setCursor(128 - c.length() * 6, 56); oled.print(c); } else { oled.setCursor(128 - 36, 56); oled.print("GPS OK"); }
     Utm u = aUtm(la, lo); char e[12], n[12]; snprintf(e, sizeof(e), "E%07ld", (long)lround(u.E)); snprintf(n, sizeof(n), "N%07ld", (long)lround(u.N));
     if (vicina && (ora / 2000) % 2) centrato("TROPPO VICINA " + String(dV) + "m!", 10, 1);
     else centrato("UTM WGS84 " + String(u.zona) + String(u.banda), 10, 1);
@@ -768,7 +773,7 @@ void aggiornaDisplay() {
   if (statoLoRa) { oled.setCursor(0, 56); oled.print(diagnosi); }
   else {
     int x = iconaBatt(0, 56);
-    String g = posFissa() || gps.location.isValid() ? "GPS OK" : "NO GPS";
+    String g = gpsBreve();
     oled.setCursor(x + 6, 56); oled.print(g);
     if (muto) { oled.setCursor(128 - 4 * 6, 56); oled.print("MUTO"); }
   }
@@ -908,6 +913,9 @@ void loop() {
     if (!fatto5 && d >= 1500) Serial.println("> " + comando("reset"));
     else if (!fatto5 && d > 40) { ultimoInvio = 0; posFino = millis() + 60000UL; aggiornaDisplay(); }
   }
+  static bool eraFissa = false;
+  if (posFissa() && !eraFissa) { gpsBipFino = millis() + 480; urgente = true; Serial.println("GPS: posizione fissa"); }
+  eraFissa = posFissa();
   static uint32_t ultimoPasso = millis(), ultimoDisp = 0;
   // conteggio ogni secondo (prima solo a ogni invio, ogni 20 s: per questo l'uscita dall'area era lenta)
   if (millis() - ultimoPasso >= 1000) { if (base) passoBase(); else { conta(); passoConquista((millis() - ultimoPasso) / 1000.0f); } ultimoPasso = millis(); }
@@ -1218,8 +1226,8 @@ void loop() {
   String out = h;
   if (p[21] & 8) {   // è una BASE (rigenerazione + puzzle): stessa forma, altri campi
     char hb[220];
-    snprintf(hb, sizeof(hb), "{\"base\":\"%s\",\"f\":%s,\"seq\":%u,\"attesa\":%u,\"rinati\":%u,\"puzzle\":%u,\"vitt\":%s,\"soglia\":%d,\"tempoRig\":%u,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"rssiLora\":%.0f,\"tag\":[",
-             idTesto(id).c_str(), jsonFaz(p[18]).c_str(), p[5], p[7], p[8], p[20], (p[21] & 16) ? "true" : "false", (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, rs);
+    snprintf(hb, sizeof(hb), "{\"base\":\"%s\",\"f\":%s,\"seq\":%u,\"attesa\":%u,\"rinati\":%u,\"puzzle\":%u,\"vitt\":%s,\"soglia\":%d,\"tempoRig\":%u,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"gpsFisso\":%s,\"rssiLora\":%.0f,\"tag\":[",
+             idTesto(id).c_str(), jsonFaz(p[18]).c_str(), p[5], p[7], p[8], p[20], (p[21] & 16) ? "true" : "false", (int)(int8_t)p[22], (p[23] << 8) | p[24], p[6], lat / 1e6, lon / 1e6, (p[21] & 2) ? "true" : "false", rs);
     out = hb;
   }
   int n = min((int)p[9], (int)((len - TESTA) / 4));

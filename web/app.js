@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '0.89';
+  var VERSIONE = '0.90';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;   // dentro l'app Android «Officina»: niente account, solo dispositivi
   var COLORI = { blu: '#2f7fd6', rossa: '#d23a2c' };
@@ -1423,7 +1423,8 @@
   var OGGETTI = ['', 'VALIGETTA', 'CHIAVE', 'VIP'];
   function baseArriva(j) {
     var id = j.bandiera || j.base, f = j.bandiera ? j.base : j.f, prima = BANCO.basi[id];
-    var x = { id: id, f: f, attesa: j.attesa || 0, rinati: j.rinati || 0, puzzle: j.puzzle || 0, vitt: !!j.vitt, tag: j.tag || [], batt: j.batt, soglia: j.soglia, tempoRig: j.tempoRig, lat: j.lat || 0, lon: j.lon || 0, _t: j._t || Date.now() };
+    var x = { id: id, f: f, attesa: j.attesa || 0, rinati: j.rinati || 0, puzzle: j.puzzle || 0, vitt: !!j.vitt, tag: j.tag || [], batt: j.batt, soglia: j.soglia, tempoRig: j.tempoRig, lat: j.lat || 0, lon: j.lon || 0, gpsFisso: !!j.gpsFisso, _t: j._t || Date.now() };
+    if (x.gpsFisso && prima && !prima.gpsFisso) toast('📡 Base ' + (f === 'blu' ? 'BLU' : 'ROSSA') + ': GPS agganciato, è sulla cartina');
     x.ogg = x.tag.filter(function (t) { return t.f === 'oggetto' && t.rssi >= x.soglia; }).map(function (t) { return OGGETTI[t.n] || ('OGG ' + t.n); });
     BANCO.basi[id] = x; delete BANCO.band[id];
     if (j.bandiera) BANCO.avvio = 'BANDIERA';
@@ -1444,6 +1445,7 @@
       try {
         var j = JSON.parse(s); j._t = Date.now();
         if (j.base) baseArriva(j);
+        else if (j.bandiera && j.gpsFisso && BANCO.band[j.bandiera] && !BANCO.band[j.bandiera].gpsFisso) { toast('📡 Bandiera ' + j.bandiera + ': GPS agganciato, è sulla cartina'); bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
         else if (j.bandiera) { bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
         else if (j.pat) { BANCO.avvio = 'LORA'; chatIo(j); }   // prima degli altri: lo stato del LoRa ha anche il campo "vicini"
         else if (j.avvio) { BANCO.avvio = j.avvio === 'PATTUGLIA' ? 'LORA' : j.avvio; BANCO.versione = j.versione; }
@@ -2765,10 +2767,13 @@
         var x = b.basi[id], r = el('div', 'carta lab-riga'), now = Date.now();
         r.appendChild(el('b', null, (x.vitt ? '🏆 ' : '⛺ ') + 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + ' · ' + id + (x.vitt ? ' · VITTORIA' : '')));
         r.appendChild(el('small', null, 'Rigenerati ' + x.rinati + ' · in attesa ' + x.attesa + ' · attesa ' + x.tempoRig + ' s · soglia ' + x.soglia + ' · batteria ' + (x.batt === 255 ? 'USB' : x.batt + '%') + ' · ' + Math.round((now - x._t) / 1000) + ' s fa'));
+        var pb0 = posBase(id);
+        r.appendChild(el('small', null, pb0 && !pb0.gps ? '📍 Messa a mano' + (x.gpsFisso ? ' · il GPS ora c\'è' : '') : x.gpsFisso ? '📡 GPS agganciato' : '📡 GPS: cerca ancora (all\'aperto anche qualche minuto)'));
         r.appendChild(el('small', null, 'Oggetti nella base: ' + (x.ogg.length ? x.ogg.join(', ') : 'nessuno') + (x.puzzle && !x.vitt ? ' · puzzle ' + x.puzzle + '%' : '')));
         var r2 = el('div', 'riga2');
         [30, 60, 90].forEach(function (s2) { r2.appendChild(bottone('Attesa ' + s2 + ' s', 'piccolo' + (x.tempoRig === s2 ? ' accent' : ''), function () { bancoInvia('cmd ' + id + ' attesa ' + s2); toast('Rigenerazione dopo ' + s2 + ' s'); })); });
         var pb = posBase(id);
+        if (pb && !pb.gps && x.gpsFisso) r2.appendChild(bottone('📡 Usa il GPS', 'piccolo', function () { delete LS.pos[cid + '/' + id]; salva(); if (v) v.ridisegna(); disegnaLista(); }));
         r2.appendChild(bottone(pb && !pb.gps ? '📍 Spostala' : '📍 Mettila qui', 'piccolo', function () { scegli('Tocca dove si trova la base ' + id, function (pt) { LS.pos[cid + '/' + id] = { lat: pt.lat, lon: pt.lon }; salva(); if (v) v.ridisegna(); disegnaLista(); }); }));
         r2.appendChild(bottone('Azzera base', 'piccolo', function () { if (confirm('Azzero la base ' + id + ' (vittoria, conteggi)?')) bancoInvia('cmd ' + id + ' reset'); }));
         r2.appendChild(bottone('Torna bandiera', 'piccolo', function () { bancoInvia('cmd ' + id + ' base -'); delete b.basi[id]; toast(id + ' torna bandiera'); }));
