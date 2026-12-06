@@ -450,7 +450,7 @@ void relLoop() {
   if (!relNc || millis() < relCoda[0].quando) return;
   trasmetti(relCoda[0].b, relCoda[0].n); nRipetuti++;
   for (int i = 1; i < relNc; i++) relCoda[i - 1] = relCoda[i];
-  relNc--; if (relNc) relCoda[0].quando = max(relCoda[0].quando, millis() + (uint32_t)random(200, 700));
+  relNc--; if (relNc) relCoda[0].quando = max<uint32_t>(relCoda[0].quando, millis() + (uint32_t)random(200, 700));
 }
 #endif
 
