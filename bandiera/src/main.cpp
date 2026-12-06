@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.12.0"
+#define VERSIONE "1.12.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -290,9 +290,11 @@ String leggiDiagnosi() {
 String loraTesto() { return statoLoRa ? "LoRa ERR " + String(statoLoRa) : ultimoTx == 0 ? String("TX ok") : ultimoTx == 1 ? String("TX -") : "TX ERR " + String(ultimoTx); }
 
 // frequenza: quella del firmware, oppure quella salvata col comando "freq" (es. "freq 434.1" per le schede a 433 MHz)
-float frequenza = LORA_FREQ;
+float frequenza = LORA_FREQ; int potenzaLoRa = LORA_POTENZA;
 bool accendiLoRa() {
   frequenza = pref.getFloat("freq", LORA_FREQ);
+  // potenza secondo la banda (regole europee): 869,4-869,65 MHz fino a 500 mW -> 17 dBm; resto della 868 fino a 25 mW -> 14 dBm; 433 -> 10 dBm
+  potenzaLoRa = (frequenza >= 869.4 && frequenza <= 869.65) ? LORA_POTENZA : (frequenza >= 863 && frequenza < 870) ? 14 : 10;
   // radio spenta e riaccesa da zero (come negli esempi LilyGO), poi lettura diretta del chip
   if (PMU) {
     uint8_t ch = PMU->getChipModel() == XPOWERS_AXP2101 ? (uint8_t)XPOWERS_ALDO2 : (uint8_t)XPOWERS_LDO2;
@@ -303,7 +305,7 @@ bool accendiLoRa() {
   diagnosi = leggiDiagnosi();
   Serial.println("Diagnosi radio: " + diagnosi + "  (r42=12 = SX1278; r42=AA o simili = famiglia SX126x; r42=00 o FF = il chip non risponde)");
   int st = -1;
-  for (int k = 0; k < (diagnosi.endsWith("=12") ? 3 : 1) && st != RADIOLIB_ERR_NONE; k++) { if (k) delay(300); st = r78.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, 0); Serial.printf("Prova SX1278: %d\n", st); }
+  for (int k = 0; k < (diagnosi.endsWith("=12") ? 3 : 1) && st != RADIOLIB_ERR_NONE; k++) { if (k) delay(300); st = r78.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, potenzaLoRa, 8, 0); Serial.printf("Prova SX1278: %d\n", st); }
   if (st == RADIOLIB_ERR_NONE) {
     is68 = false; chipRadio = "SX1278";
     r78.setCRC(true); r78.setPacketReceivedAction(suArrivo);
@@ -312,8 +314,8 @@ bool accendiLoRa() {
     struct Prova { SX126x *m; const char *nome; float tcxo; } prove[] = {
       { &r62, "SX1262", 1.6 }, { &r68, "SX1268", 1.6 }, { &r62, "SX1262", 1.8 }, { &r68, "SX1268", 1.8 }, { &r62, "SX1262", 0 }, { &r68, "SX1268", 0 } };
     for (auto &q : prove) {
-      if (q.m == &r62) st = r62.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
-      else st = r68.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
+      if (q.m == &r62) st = r62.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, potenzaLoRa, 8, q.tcxo);
+      else st = r68.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, potenzaLoRa, 8, q.tcxo);
       Serial.printf("Prova %s (TCXO %.1f V): %d\n", q.nome, q.tcxo, st);
       if (st == RADIOLIB_ERR_NONE) {
         is68 = true; r6 = q.m; chipRadio = q.nome;
@@ -323,7 +325,7 @@ bool accendiLoRa() {
     }
   }
   statoLoRa = st;
-  Serial.printf("Frequenza LoRa: %.3f MHz, potenza %d dBm\n", frequenza, LORA_POTENZA);
+  Serial.printf("Frequenza LoRa: %.3f MHz, potenza %d dBm\n", frequenza, potenzaLoRa);
   Serial.printf("Chip di alimentazione: %s · radio: %s · LoRa: %s (%d)\n", pmuNome, chipRadio, st == RADIOLIB_ERR_NONE ? "ok" : "NON partita", st);
   return st == RADIOLIB_ERR_NONE;
 }
@@ -334,7 +336,7 @@ String comandoFreq(const String &low) {
   String v = low.substring(4); v.trim();
   if (v == "-" || v == "") pref.remove("freq"); else { float f = v.toFloat(); if (f < 400 || f > 960) return "frequenza non valida (es. freq 869.525 o freq 434.1)"; pref.putFloat("freq", f); }
   bool ok = accendiLoRa(); radio.startReceive();
-  return String("LoRa a ") + String(frequenza, 3) + " MHz" + (ok ? "" : " (ERRORE: radio non partita)");
+  return String("LoRa a ") + String(frequenza, 3) + " MHz, " + String(potenzaLoRa) + " dBm" + (ok ? "" : " (ERRORE: radio non partita)");
 }
 // trasmette e torna in ascolto
 uint32_t ultimoRx = 0; int txFalliti = 0; uint32_t nRiavviiRadio = 0;
