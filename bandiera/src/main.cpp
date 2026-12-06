@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.11.0"
+#define VERSIONE "1.11.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -324,12 +324,33 @@ bool accendiLoRa() {
   return st == RADIOLIB_ERR_NONE;
 }
 // trasmette e torna in ascolto
+uint32_t ultimoRx = 0; int txFalliti = 0; uint32_t nRiavviiRadio = 0;
 int trasmetti(const uint8_t *p, size_t n) {
   int st = radio.transmit((uint8_t *)p, n);
-  ultimoTx = st;
+  ultimoTx = st; txFalliti = st == RADIOLIB_ERR_NONE ? 0 : txFalliti + 1;
   arrivato = false;
   radio.startReceive();
   return st;
+}
+// guardiano della radio: se non è partita all'accensione, se due trasmissioni di fila falliscono o se il chip non risponde
+// più, la riaccende da sola. Se non arriva niente da 2 minuti, la rimette in ascolto (a volte l'SX1278 resta "sordo").
+void vigilaRadio() {
+  static uint32_t ultimo = 0, ultimoAscolto = 0; uint32_t ora = millis();
+  if (ora - ultimo < 15000) return; ultimo = ora;
+  bool rotta = statoLoRa != 0 || txFalliti >= 2;
+  if (!rotta && !is68) {   // SX1278: il registro della versione deve valere 0x12 (lettura senza reset)
+    SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+    digitalWrite(LORA_CS, LOW); SPI.transfer(0x42); uint8_t v = SPI.transfer(0x00); digitalWrite(LORA_CS, HIGH);
+    SPI.endTransaction();
+    if (v != 0x12) rotta = true;
+  }
+  if (rotta) {
+    Serial.println("RADIO: non risponde (stato " + String(statoLoRa) + ", tx falliti " + String(txFalliti) + "): la riaccendo");
+    accendiLoRa(); txFalliti = 0; nRiavviiRadio++;
+    if (statoLoRa == 0) { radio.startReceive(); Serial.println("RADIO: ripartita"); }
+    return;
+  }
+  if (ora - ultimoRx > 120000 && ora - ultimoAscolto > 120000) { ultimoAscolto = ora; radio.startReceive(); }
 }
 
 // ---------------------------------------------------------------- chat LoRa
@@ -966,12 +987,12 @@ String comando(String c) {
 }
 
 void ascoltaRadio() {
-  chatLoop(); relLoop();
+  vigilaRadio(); chatLoop(); relLoop();
   if (!arrivato) return;
   arrivato = false;
   uint8_t p[16 + CHAT_MAX]; size_t len = radio.getPacketLength();
   int st = radio.readData(p, min(len, sizeof(p) - 1));
-  float rsC = radio.getRSSI();
+  float rsC = radio.getRSSI(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
   radio.startReceive();
   len = min(len, sizeof(p) - 1);
   bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
@@ -1469,7 +1490,7 @@ void loop() {
   while (Serial1.available()) gps.encode(Serial1.read());
   String riga; if (leggiRiga(riga)) comando(riga);
   righeBle([](const String &x) { comando(x); });
-  chatLoop(); chatRiprova();
+  vigilaRadio(); chatLoop(); chatRiprova();
   static uint32_t annuncio = 0;
   if (statoLoRa == 0 && millis() - annuncio > 60000) { annuncio = millis() - random(0, 5000); chatAnnuncia(0, batteria(), "HQ"); }
   // battito ogni 10 s: l'app capisce che l'HQ è vivo anche senza bandiere
@@ -1481,7 +1502,7 @@ void loop() {
   uint8_t p[TESTA + 4 * MAX_TAG_PACCHETTO + 8 > 16 + CHAT_MAX ? TESTA + 4 * MAX_TAG_PACCHETTO + 8 : 16 + CHAT_MAX];
   size_t len = radio.getPacketLength();
   int st = radio.readData(p, min(len, sizeof(p)));
-  float rs = radio.getRSSI(), sn = radio.getSNR();
+  float rs = radio.getRSSI(), sn = radio.getSNR(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
   radio.startReceive();
   if (st == RADIOLIB_ERR_NONE && relNormalizza(p, min(len, sizeof(p)))) nRipetuti++;   // arrivato tramite un ripetitore
   if (st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p)), rs)) { nPacchetti++; return; }
@@ -1844,7 +1865,7 @@ void loop() {
     arrivato = false;
     uint8_t p[16 + CHAT_MAX]; size_t len = radio.getPacketLength();
     int st = radio.readData(p, min(len, sizeof(p)));
-    float rs = radio.getRSSI();
+    float rs = radio.getRSSI(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
     radio.startReceive();
     len = min(len, sizeof(p));
     bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
@@ -1866,7 +1887,7 @@ void loop() {
       esci("{\"risposta\":\"" + idTesto(id) + "\",\"testo\":\"" + t + "\",\"rssiLora\":" + String((int)rs) + "}");
     }
   }
-  chatLoop(); chatRiprova(); relLoop();
+  vigilaRadio(); chatLoop(); chatRiprova(); relLoop();
   bool vedoMsg = msgNuovo && millis() - msgDa < 60000;
   // tasto: schermo spento -> lo accende; con un messaggio -> lo chiude; altrimenti giorno -> notte 3 -> 2 -> 1 -> giorno. Tenuto premuto: manda la posizione
   int pr = pulsante();
