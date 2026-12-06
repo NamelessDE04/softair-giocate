@@ -9,7 +9,7 @@
 // PATTUGLIA: T-Beam del caposquadra: manda la sua posizione GPS via LoRa ogni 15 s; l'HQ la passa all'app (pallino sulla mappa).
 // INIETTORE: programma i tag veri DX-SMART (UUID, fazione, numero) via Bluetooth, senza l'app del produttore.
 //
-// Scheda: LILYGO T-Beam v1.1/v1.2 (ESP32, SX1278 433 MHz, GPS, display OLED facoltativo).
+// Scheda: LILYGO T-Beam v1.1/v1.2 (ESP32, SX1276 868 MHz (o 433 col comando "freq 434.1"), GPS, display OLED facoltativo).
 // Il programma riconosce da solo il chip di alimentazione (AXP192 sulla v1.1, AXP2101 sulla v1.2).
 // Ogni riga che inizia con { è JSON per la pagina Banco; le altre sono testo per le persone.
 
@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.11.3"
+#define VERSIONE "1.12.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -253,7 +253,7 @@ double distanzaM(double la1, double lo1, double la2, double lo2) {
 // ---------------------------------------------------------------- LoRa (bandiera e HQ)
 #if defined(RUOLO_BANDIERA) || defined(RUOLO_HQ) || defined(RUOLO_PATTUGLIA)
 // Il T-Beam a 433 MHz può avere due chip radio: SX1278 (il più comune) o SX1268 (alcune V1.2). Si prova il primo, poi il secondo.
-SX1278 r78 = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, SPI);
+SX1276 r78 = new Module(LORA_CS, LORA_DIO0, LORA_RST, LORA_DIO1, SPI);   // SX1276: copre sia 433 sia 868 MHz (stesso chip, stesso registro 0x12)
 SX1262 r62 = new Module(LORA_CS, LORA_DIO1, LORA_RST, 32, SPI);   // 32 = BUSY
 SX1268 r68 = new Module(LORA_CS, LORA_DIO1, LORA_RST, 32, SPI);
 SX126x *r6 = nullptr;   // chip della famiglia SX126x trovato (SX1262 o SX1268)
@@ -289,7 +289,10 @@ String leggiDiagnosi() {
 }
 String loraTesto() { return statoLoRa ? "LoRa ERR " + String(statoLoRa) : ultimoTx == 0 ? String("TX ok") : ultimoTx == 1 ? String("TX -") : "TX ERR " + String(ultimoTx); }
 
+// frequenza: quella del firmware, oppure quella salvata col comando "freq" (es. "freq 434.1" per le schede a 433 MHz)
+float frequenza = LORA_FREQ;
 bool accendiLoRa() {
+  frequenza = pref.getFloat("freq", LORA_FREQ);
   // radio spenta e riaccesa da zero (come negli esempi LilyGO), poi lettura diretta del chip
   if (PMU) {
     uint8_t ch = PMU->getChipModel() == XPOWERS_AXP2101 ? (uint8_t)XPOWERS_ALDO2 : (uint8_t)XPOWERS_LDO2;
@@ -300,7 +303,7 @@ bool accendiLoRa() {
   diagnosi = leggiDiagnosi();
   Serial.println("Diagnosi radio: " + diagnosi + "  (r42=12 = SX1278; r42=AA o simili = famiglia SX126x; r42=00 o FF = il chip non risponde)");
   int st = -1;
-  for (int k = 0; k < (diagnosi.endsWith("=12") ? 3 : 1) && st != RADIOLIB_ERR_NONE; k++) { if (k) delay(300); st = r78.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, 0); Serial.printf("Prova SX1278: %d\n", st); }
+  for (int k = 0; k < (diagnosi.endsWith("=12") ? 3 : 1) && st != RADIOLIB_ERR_NONE; k++) { if (k) delay(300); st = r78.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, 0); Serial.printf("Prova SX1278: %d\n", st); }
   if (st == RADIOLIB_ERR_NONE) {
     is68 = false; chipRadio = "SX1278";
     r78.setCRC(true); r78.setPacketReceivedAction(suArrivo);
@@ -309,8 +312,8 @@ bool accendiLoRa() {
     struct Prova { SX126x *m; const char *nome; float tcxo; } prove[] = {
       { &r62, "SX1262", 1.6 }, { &r68, "SX1268", 1.6 }, { &r62, "SX1262", 1.8 }, { &r68, "SX1268", 1.8 }, { &r62, "SX1262", 0 }, { &r68, "SX1268", 0 } };
     for (auto &q : prove) {
-      if (q.m == &r62) st = r62.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
-      else st = r68.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
+      if (q.m == &r62) st = r62.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
+      else st = r68.begin(frequenza, LORA_BW, LORA_SF, LORA_CR, LORA_SYNC, LORA_POTENZA, 8, q.tcxo);
       Serial.printf("Prova %s (TCXO %.1f V): %d\n", q.nome, q.tcxo, st);
       if (st == RADIOLIB_ERR_NONE) {
         is68 = true; r6 = q.m; chipRadio = q.nome;
@@ -320,8 +323,18 @@ bool accendiLoRa() {
     }
   }
   statoLoRa = st;
+  Serial.printf("Frequenza LoRa: %.3f MHz, potenza %d dBm\n", frequenza, LORA_POTENZA);
   Serial.printf("Chip di alimentazione: %s · radio: %s · LoRa: %s (%d)\n", pmuNome, chipRadio, st == RADIOLIB_ERR_NONE ? "ok" : "NON partita", st);
   return st == RADIOLIB_ERR_NONE;
+}
+// "freq 869.525" / "freq 434.1" / "freq -" (torna a quella del firmware): cambia frequenza e riaccende la radio.
+// Tutti i dispositivi devono avere la stessa.
+String comandoFreq(const String &low) {
+  if (!low.startsWith("freq")) return "";
+  String v = low.substring(4); v.trim();
+  if (v == "-" || v == "") pref.remove("freq"); else { float f = v.toFloat(); if (f < 400 || f > 960) return "frequenza non valida (es. freq 869.525 o freq 434.1)"; pref.putFloat("freq", f); }
+  bool ok = accendiLoRa(); radio.startReceive();
+  return String("LoRa a ") + String(frequenza, 3) + " MHz" + (ok ? "" : " (ERRORE: radio non partita)");
 }
 // trasmette e torna in ascolto
 uint32_t ultimoRx = 0; int txFalliti = 0; uint32_t nRiavviiRadio = 0;
@@ -938,6 +951,7 @@ void aggiornaDisplay() {
 String comando(String c) {
   c.trim(); String low = c; low.toLowerCase();
   int sp = low.indexOf(' '); String k = sp < 0 ? low : low.substring(0, sp), v = sp < 0 ? "" : low.substring(sp + 1); v.trim();
+  { String rf = comandoFreq(low); if (rf.length()) return rf; }
   if (k == "soglia" && v.length()) { soglia = constrain(v.toInt(), -120, -20); salva(); return "soglia " + String(soglia) + " dBm"; }
   if (k == "tempo" && v.length()) { tempoConq = constrain(v.toInt(), 5, 3600); salva(); return "conquista in " + String(tempoConq) + " s"; }
   if (k == "luce" && v.length()) { luce = constrain(v.toInt(), 5, 255); salva(); return "luce " + String(luce); }
@@ -1421,6 +1435,7 @@ void mostra() {
 void comando(String c) {
   c.trim(); if (!c.length()) return;
   String low = c; low.toLowerCase();
+  { String rf = comandoFreq(low); if (rf.length()) { registro(rf); return; } }
   if (low.startsWith("partita")) {   // partita 1 | partita 2 | partita 0 (spenta) | partita reset
     String v = low.substring(7); v.trim();
     if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
@@ -1771,6 +1786,7 @@ void stato() {   // per l'app: chi sono e come sto
 }
 void comandoPat(const String &c0) {
   String c = c0; c.trim(); String low = c; low.toLowerCase();
+  { String rf = comandoFreq(low); if (rf.length()) { esci("{\"log\":\"" + rf + "\"}"); return; } }
   if (low.startsWith("chi ")) {   // chi blu|rossa|- <nome>
     String r = c.substring(4); r.trim(); int sp = r.indexOf(' ');
     String f = sp > 0 ? r.substring(0, sp) : r; String n = sp > 0 ? r.substring(sp + 1) : "";

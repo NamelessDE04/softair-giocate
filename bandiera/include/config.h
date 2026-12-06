@@ -5,12 +5,12 @@
 
 // ---- LoRa (banda 433 MHz: 433,05–434,79 MHz, max 10 mW, max 10% del tempo in trasmissione)
 // Frequenza diversa da quella di Meshtastic (433,875) per non disturbarsi a vicenda.
-#define LORA_FREQ      434.100   // MHz
+#define LORA_FREQ      869.525   // MHz: banda 869,4-869,65 (Europa: fino a 500 mW, 10% del tempo). Schede T-Beam a 868 MHz
 #define LORA_BW        125.0     // kHz
 #define LORA_SF        10        // spreading factor: 10 = più portata (circa +2,5 dB rispetto a 9), pacchetti un po' più lenti
 #define LORA_CR        5         // coding rate 4/5
 #define LORA_SYNC      0x12      // parola di sincronia "privata" (Meshtastic usa 0x2B)
-#define LORA_POTENZA   10        // dBm (10 mW)
+#define LORA_POTENZA   17        // dBm (50 mW): consentito su 869,525 MHz
 
 // ---- Tag Bluetooth dei giocatori (iBeacon)
 // Nell'app del tag imposta: UUID qui sotto, Major = fazione (1 blu, 2 rossa), Minor = numero del tag (1, 2, 3...)
