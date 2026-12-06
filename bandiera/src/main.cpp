@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.11.1"
+#define VERSIONE "1.11.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1855,7 +1855,8 @@ void loop() {
   // con il GPS ogni 15 s (+ un po' a caso, per non trasmettere sempre insieme a qualcun altro); senza GPS non manda niente
   // (che il LoRa c'è lo dice già l'annuncio della chat, ogni 2 minuti)
   static uint32_t attesa = PATTUGLIA_MS;
-  if (statoLoRa == 0 && ok && millis() - ultimo >= attesa) { ultimo = millis(); attesa = PATTUGLIA_MS + random(0, 3000); inviaPos(); }
+  // con il GPS ogni 15 s; senza GPS comunque un segnale di vita ogni 60 s (l'HQ sa che il LoRa c'è e come lo sente)
+  if (statoLoRa == 0 && millis() - ultimo >= (ok ? attesa : 60000UL)) { ultimo = millis(); attesa = PATTUGLIA_MS + random(0, 3000); inviaPos(); }
   static uint32_t ultimoOgg = 0;
   if (statoLoRa == 0 && millis() - ultimoOgg >= 1000) { ultimoOgg = millis(); controllaOggetti(); }
   static uint32_t annuncio = 0;

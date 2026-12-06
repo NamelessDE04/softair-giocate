@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.10';
+  var VERSIONE = '1.11';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -3082,6 +3082,14 @@
       stato.className = 'banco-stato' + (b.via ? ' ok' : '');
       lista.innerHTML = '';
       if (b.hq || b.avvio === 'HQ' || b.avvio === 'LORA') disegnaPartita();
+      // LoRa caposquadra sentiti dall'HQ, anche senza GPS
+      Object.keys(b.pat || {}).forEach(function (pid) {
+        var p = b.pat[pid], l = CHAT.lora[pid] || {}, eta = Math.round((now - (p._t || now)) / 1000), r = el('div', 'carta lab-riga');
+        if (eta > 150) r.style.opacity = '.5';
+        r.appendChild(el('b', null, '📡 ' + (l.nome || 'LoRa ' + pid) + (eta > 150 ? ' · NON SI SENTE' : '')));
+        r.appendChild(el('small', null, 'ultimo segnale ' + eta + ' s fa · ' + (p.fix ? 'GPS OK' : 'senza GPS') + ' · batteria ' + (p.batt === 255 ? 'USB' : p.batt + '%') + ' · segnale ' + Math.round(p.rssiLora) + ' dBm (SNR ' + p.snr + ')'));
+        lista.appendChild(r);
+      });
       disegnaBasi();
       ids.forEach(function (id) {
         var j = b.band[id], p = posDi(id), r = el('div', 'carta lab-riga');
