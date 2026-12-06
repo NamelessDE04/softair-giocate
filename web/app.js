@@ -2708,7 +2708,7 @@
       var ultime = letture.filter(function (x) { return x != null; }).slice(-3), ora = ultime.length ? Math.round(ultime.reduce(function (a, c) { return a + c; }, 0) / ultime.length) : null;
       var c = curva(TAR[selB] && TAR[selB].punti);
       if (bigEl) { bigEl.textContent = ora != null ? ora + ' dBm' : 'non sentito'; oraEl.textContent = c && ora != null && j ? 'Secondo la curva è a circa ' + metriPer(c, ora).toFixed(1).replace('.', ',') + ' m · ' + (ora >= j.soglia ? 'DENTRO' : 'FUORI') + ' (soglia ' + j.soglia + ' dBm)' : ''; }
-      var f2 = [b.via, b.righe.length, ids.join(), selB, selT, tags.map(function (t) { return t.f + t.n; }).sort().join(), !!registra, registra && registra.v.length, JSON.stringify(TAR[selB] || {}), j && j.soglia].join('|');
+      var f2 = [b.via, ids.length ? 0 : b.righe.length, ids.join(), selB, selT, tags.map(function (t) { return t.f + t.n; }).sort().join(), !!registra, registra && registra.v.length, JSON.stringify(TAR[selB] || {}), j && j.soglia].join('|');
       if (f2 === firma) return; firma = f2;
       corpo.innerHTML = ''; bigEl = oraEl = null;
       if (!ids.length) {
