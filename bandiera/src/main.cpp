@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.5"
+#define VERSIONE "1.10.6"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -774,7 +774,8 @@ void aggiornaDisplay() {
   oled.setTextColor(SSD1306_WHITE);
   if (pausa) {
     centrato("BANDIERA", 0, 1); centrato("IN PAUSA", 18, 2);
-    centrato(owner == 1 ? "parte BLU" : owner == 2 ? "parte ROSSA" : "parte NEUTRA", 40, 1);
+    centrato(owner == 1 ? "parte BLU" : owner == 2 ? "parte ROSSA" : "parte NEUTRA", 38, 1);
+    centrato("tieni premuto: VIA!", 47, 1);
     int xb = iconaBatt(0, 56); oled.setCursor(xb + 6, 56); oled.print(gpsBreve());
     oled.display(); return;
   }
@@ -1012,7 +1013,12 @@ void loop() {
     }
   } else if (giuDa) {
     uint32_t d = millis() - giuDa; giuDa = 0;
-    if (!fatto5 && d >= 1500) Serial.println("> " + comando("reset"));
+    if (!fatto5 && d >= 1500 && pausa) {   // in pausa: tenuto 1,5-5 s = VIA! (la bandiera riprende a contare)
+      Serial.println("> " + comando("pausa 0")); scrittaGrande("VIA!", "si gioca", false);
+      if (!muto) { digitalWrite(PIN_BUZZER, buzBasso ? LOW : HIGH); delay(400); digitalWrite(PIN_BUZZER, buzBasso ? HIGH : LOW); }
+      delay(1000);
+    }
+    else if (!fatto5 && d >= 1500) Serial.println("> " + comando("reset"));
     else if (!fatto5 && d > 40) { ultimoInvio = 0; posFino = millis() + 60000UL; aggiornaDisplay(); }
   }
   static bool eraFissa = false;
