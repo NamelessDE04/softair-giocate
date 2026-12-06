@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.08';
+  var VERSIONE = '1.09';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -2770,6 +2770,12 @@
           var m = parseFloat(String(rv.value).replace(',', '.')); if (!(m > 0)) return;
           var sg = Math.max(-110, Math.min(-30, sogliaPer(c, m))); TAR[selB].raggio = m; salvaT();
           aBand(selB, 'soglia ' + sg); toast(selB + ': raggio ' + m + ' m = soglia ' + sg + ' dBm');
+        }));
+        r4.appendChild(bottone('Applica a TUTTE', 'piccolo', function () {
+          var m = parseFloat(String(rv.value).replace(',', '.')); if (!(m > 0)) return;
+          var sg = Math.max(-110, Math.min(-30, sogliaPer(c, m))); TAR[selB].raggio = m; salvaT();
+          if (!viaHq()) { aBand(selB, 'soglia ' + sg); toast('Collegato a una sola bandiera: applicata solo a ' + selB); return; }
+          bancoInvia('cmd tutte soglia ' + sg); toast('Tutte le bandiere: raggio ' + m + ' m = soglia ' + sg + ' dBm (curva di ' + selB + ')');
         }));
         k2.appendChild(campoForm('Raggio voluto (metri)', r4));
       }
