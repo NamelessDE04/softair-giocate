@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.12';
+  var VERSIONE = '1.13';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1543,7 +1543,7 @@
         else if (j.fallito) chatStato(j.fallito.seq, j.fallito.a, 'fallito');
         else if (j.lora && typeof j.lora === 'object') { CHAT.lora[j.lora.id] = Object.assign({}, j.lora, { _t: j._t }); }
         else if (j.hqtag) { BANCO.hqtag = BANCO.hqtag || {}; j.hqtag.forEach(function (t) { BANCO.hqtag[t.f + t.n] = { f: t.f, n: t.n, rssi: t.rssi, _t: j._t }; }); }
-        else if (j.hq) { BANCO.hq = j; BANCO.avvio = 'HQ'; if (j.partita !== undefined) { BANCO.partita = j.partita; BANCO.vittoria = j.vinto || null; BANCO.missione = j.missione || null; } }
+        else if (j.hq) { if (!BANCO.hq) setTimeout(function () { bancoInvia('sync'); }, 300); BANCO.hq = j; BANCO.avvio = 'HQ'; if (j.partita !== undefined) { BANCO.partita = j.partita; BANCO.vittoria = j.vinto || null; BANCO.missione = j.missione || null; } }
         else if (j.tag != null) { if (!BANCO.avvio) BANCO.avvio = 'TAG'; BANCO.tag = j; }
       } catch (e) { BANCO.righe.push(hh + ' !! JSON non valido: ' + e.message); }
     }

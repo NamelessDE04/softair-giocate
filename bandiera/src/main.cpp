@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.11.2"
+#define VERSIONE "1.11.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1257,6 +1257,13 @@ void mandaTagHq() {
 // A vittoria l'HQ manda "vittoria" a tutte le bandiere (sirena e scritta) e la ripete ogni 20 s.
 String msgTesto = ""; uint32_t msgFino = 0;   // scritta grande per qualche secondo (es. "RIENTRA B3"), comando "msg <testo>"
 uint8_t partita = 0, vincitore = 0, missione = 0;
+// ultima riga di ogni bandiera e LoRa: quando l'app si ricollega ("sync") gliele ridò subito, senza aspettare il prossimo giro
+struct UltimaRiga { uint16_t id; String s; }; UltimaRiga ultimeRighe[12]; int nUltime = 0;
+void ricorda(uint16_t id, const String &s) {
+  int i = 0; for (; i < nUltime; i++) if (ultimeRighe[i].id == id) break;
+  if (i == nUltime) { if (nUltime < 12) nUltime++; else i = 0; }
+  ultimeRighe[i].id = id; ultimeRighe[i].s = s;
+}
 // rigenerazione all'HQ (dopo la consegna degli oggetti): chi tocca l'HQ aspetta "attesa" secondi, qualsiasi fazione
 struct RigHq { uint8_t f; uint16_t n; uint32_t da, ultimo; bool fatto; };
 RigHq rigHq[24]; int nRigHq = 0, attesaHq = 60, sogliaRigHq = -60; uint16_t rinatiHq = 0;
@@ -1428,6 +1435,7 @@ void comando(String c) {
     return;
   }
   if (low.startsWith("nomi ")) { registro("HQ: " + impostaNomi(c.substring(5))); return; }
+  if (low == "sync") { for (int i = 0; i < nUltime; i++) esci(ultimeRighe[i].s); return; }
   if (low.startsWith("attesa ")) { attesaHq = constrain(low.substring(7).toInt(), 5, 600); pref.putInt("attesa", attesaHq); registro("rigenerazione all'HQ dopo " + String(attesaHq) + " s"); return; }
   if (low.startsWith("rigsoglia ")) { sogliaRigHq = constrain(low.substring(10).toInt(), -100, -30); pref.putInt("rigsoglia", sogliaRigHq); registro("rigenerazione all'HQ: tag sopra " + String(sogliaRigHq) + " dBm"); return; }
   if (low.startsWith("consegna ")) { sogliaConsegna = constrain(low.substring(9).toInt(), -100, -30); pref.putInt("consegna", sogliaConsegna); registro("consegna all'HQ: tag sopra " + String(sogliaConsegna) + " dBm"); return; }
@@ -1544,7 +1552,7 @@ void loop() {
     char h[260];
     snprintf(h, sizeof(h), "{\"pattuglia\":\"%s\",\"seq\":%u,\"batt\":%u,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sat\":%u,\"hdop\":%.1f,\"rssiLora\":%.0f,\"snr\":%.1f}",
              idTesto(id).c_str(), p[5], p[6], (p[17] & 1) ? "true" : "false", la / 1e6, lo / 1e6, p[15], p[16] / 10.0, rs, sn);
-    nPat++; esci(h);
+    nPat++; esci(h); ricorda(id, h);
     return;
   }
   if (p[2] != T_STATO || len < TESTA) { nScartati++; registro("pacchetto di tipo sconosciuto " + String(p[2])); return; }
@@ -1571,7 +1579,7 @@ void loop() {
     snprintf(t, sizeof(t), "%s{\"n\":%u,\"f\":\"%s\",\"rssi\":%d%s}", k ? "," : "", (q[0] << 8) | q[1], nomeFaz(q[2] & 0x7F), (int8_t)q[3], (q[2] & 0x80) ? ",\"m\":1" : "");
     out += t;
   }
-  esci(out + "]}");
+  esci(out + "]}"); ricorda(id, out + "]}");
 }
 #endif
 
