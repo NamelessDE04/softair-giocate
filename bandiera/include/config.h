@@ -7,7 +7,7 @@
 // Frequenza diversa da quella di Meshtastic (433,875) per non disturbarsi a vicenda.
 #define LORA_FREQ      434.100   // MHz
 #define LORA_BW        125.0     // kHz
-#define LORA_SF        9         // spreading factor: 9 = buon compromesso portata/tempo in aria
+#define LORA_SF        10        // spreading factor: 10 = più portata (circa +2,5 dB rispetto a 9), pacchetti un po' più lenti
 #define LORA_CR        5         // coding rate 4/5
 #define LORA_SYNC      0x12      // parola di sincronia "privata" (Meshtastic usa 0x2B)
 #define LORA_POTENZA   10        // dBm (10 mW)

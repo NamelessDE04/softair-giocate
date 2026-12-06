@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.6"
+#define VERSIONE "1.11.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -415,6 +415,43 @@ String chatJson(const uint8_t *p, size_t n, float rssi) {
 #define T_CMD 0x10
 #define T_RISP 0x11
 #define TESTA 25
+
+// ---------------------------------------------------------------- RIPETITORE (rete a maglia, un salto)
+// Bandiere e LoRa caposquadra ripetono una volta stati, posizioni, comandi e risposte degli altri: così una bandiera
+// lontana arriva all'HQ passando da chi sta in mezzo. La copia ripetuta comincia con 'a' (minuscola) e non si ripete più.
+// Chi riceve rimette 'A' e la tratta come l'originale (i comandi sono tutti "imposta a", ripeterli non fa danni).
+struct RelVisto { uint32_t h, t; } relVisti[32]; int relN = 0;
+struct RelCoda { uint8_t b[120]; uint8_t n; uint32_t quando; } relCoda[3]; int relNc = 0;
+uint32_t nRipetuti = 0;
+uint32_t relHash(const uint8_t *p, size_t n) { uint32_t h = 2166136261u; for (size_t i = 1; i < n; i++) { h ^= p[i]; h *= 16777619u; } return h ^ n; }
+bool relGiaVisto(uint32_t h) {
+  uint32_t ora = millis();
+  for (int i = 0; i < relN; i++) if (relVisti[i].h == h && ora - relVisti[i].t < 90000) return true;
+  int k = relN < 32 ? relN++ : (int)(ora % 32); relVisti[k] = { h, ora }; return false;
+}
+// da chiamare appena letto un pacchetto: true = era una copia ripetuta (p[0] torna 'A')
+bool relNormalizza(uint8_t *p, size_t n) { if (n > 2 && p[0] == 'a' && p[1] == 'C') { p[0] = 'A'; relGiaVisto(relHash(p, n)); return true; } return false; }
+void relAccoda(const uint8_t *p, size_t n, uint16_t mio) {
+  if (n < 5 || n > 120 || p[0] != 'A' || p[1] != 'C') return;
+  uint8_t t = p[2]; if (t != T_STATO && t != T_PAT && t != T_CMD && t != T_RISP && t != 6) return;
+  if (t != T_CMD && (((uint16_t)p[3] << 8) | p[4]) == mio) return;           // i miei pacchetti no
+  if (t == T_CMD && (((uint16_t)p[3] << 8) | p[4]) == mio) return;           // un comando solo per me: non serve ripeterlo
+  if (relGiaVisto(relHash(p, n)) || relNc >= 3) return;
+  RelCoda &c = relCoda[relNc++]; memcpy(c.b, p, n); c.b[0] = 'a'; c.n = n; c.quando = millis() + random(300, 1500);
+}
+// un comando arriva più volte (originale + copie dei ripetitori): si esegue una volta sola
+bool cmdNuovo(const uint8_t *p, size_t n) {
+  static uint32_t h8[10], t8[10]; static int k = 0; uint32_t h = relHash(p, n), ora = millis();
+  for (int i = 0; i < 10; i++) if (h8[i] == h && ora - t8[i] < 60000) return false;
+  h8[k] = h; t8[k] = ora; k = (k + 1) % 10; return true;
+}
+int trasmetti(const uint8_t *p, size_t n);
+void relLoop() {
+  if (!relNc || millis() < relCoda[0].quando) return;
+  trasmetti(relCoda[0].b, relCoda[0].n); nRipetuti++;
+  for (int i = 1; i < relNc; i++) relCoda[i - 1] = relCoda[i];
+  relNc--; if (relNc) relCoda[0].quando = max(relCoda[0].quando, millis() + (uint32_t)random(200, 700));
+}
 #endif
 
 #ifdef RUOLO_BANDIERA
@@ -929,14 +966,17 @@ String comando(String c) {
 }
 
 void ascoltaRadio() {
-  chatLoop();
+  chatLoop(); relLoop();
   if (!arrivato) return;
   arrivato = false;
   uint8_t p[16 + CHAT_MAX]; size_t len = radio.getPacketLength();
   int st = radio.readData(p, min(len, sizeof(p) - 1));
   float rsC = radio.getRSSI();
   radio.startReceive();
-  if (st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p) - 1), rsC)) return;   // chat: la bandiera la ripete e basta
+  len = min(len, sizeof(p) - 1);
+  bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
+  if (st == RADIOLIB_ERR_NONE && !copia) relAccoda(p, len, mioId);
+  if (st == RADIOLIB_ERR_NONE && chatRicevi(p, len, rsC)) return;   // chat: la bandiera la ripete e basta
   if (st == RADIOLIB_ERR_NONE && len >= TESTA && p[0] == 'A' && p[1] == 'C' && p[2] == T_STATO) {
     // stato di un'altra bandiera: ci interessa solo la sua posizione
     uint16_t o = (p[3] << 8) | p[4]; int32_t la, lo; memcpy(&la, p + 10, 4); memcpy(&lo, p + 14, 4);
@@ -947,6 +987,7 @@ void ascoltaRadio() {
     return;
   }
   if (st != RADIOLIB_ERR_NONE || len < 6 || p[0] != 'A' || p[1] != 'C' || p[2] != T_CMD) return;
+  if (!cmdNuovo(p, len)) return;
   uint16_t a = (p[3] << 8) | p[4];
   if (a != 0xFFFF && a != mioId) return;
   p[min(len, sizeof(p) - 1)] = 0;
@@ -1433,7 +1474,7 @@ void loop() {
   if (statoLoRa == 0 && millis() - annuncio > 60000) { annuncio = millis() - random(0, 5000); chatAnnuncia(0, batteria(), "HQ"); }
   // battito ogni 10 s: l'app capisce che l'HQ è vivo anche senza bandiere
   static uint32_t battito = 0;
-  if (millis() - battito > 10000) { battito = millis(); esci("{\"hq\":\"" + idTesto(mioId) + "\",\"pacchetti\":" + String(nPacchetti) + ",\"scartati\":" + String(nScartati) + ",\"irq\":" + String(nIrq) + ",\"lora\":" + String(statoLoRa) + ",\"pmu\":\"" + pmuNome + "\",\"radio\":\"" + chipRadio + "\",\"diag\":\"" + diagnosi + "\",\"batt\":" + String(batteria()) +
+  if (millis() - battito > 10000) { battito = millis(); esci("{\"hq\":\"" + idTesto(mioId) + "\",\"pacchetti\":" + String(nPacchetti) + ",\"scartati\":" + String(nScartati) + ",\"ripetuti\":" + String(nRipetuti) + ",\"irq\":" + String(nIrq) + ",\"lora\":" + String(statoLoRa) + ",\"pmu\":\"" + pmuNome + "\",\"radio\":\"" + chipRadio + "\",\"diag\":\"" + diagnosi + "\",\"batt\":" + String(batteria()) +
                      (gps.location.isValid() && gps.location.age() < 10000 && gps.hdop.hdop() < 3 ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) : String("")) + ",\"sat\":" + String(gps.satellites.value()) + ",\"partita\":" + String(partita) + ",\"vinto\":" + jsonFaz(vincitore) + ",\"missione\":" + jsonFaz(missione) + "}"); }
   if (!arrivato) { delay(5); return; }
   arrivato = false;
@@ -1442,6 +1483,7 @@ void loop() {
   int st = radio.readData(p, min(len, sizeof(p)));
   float rs = radio.getRSSI(), sn = radio.getSNR();
   radio.startReceive();
+  if (st == RADIOLIB_ERR_NONE && relNormalizza(p, min(len, sizeof(p)))) nRipetuti++;   // arrivato tramite un ripetitore
   if (st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p)), rs)) { nPacchetti++; return; }
   if (st != RADIOLIB_ERR_NONE || len < 5 || p[0] != 'A' || p[1] != 'C') { nScartati++; registro("pacchetto scartato (err " + String(st) + ", " + String(len) + " byte, " + String((int)rs) + " dBm)"); return; }
   nPacchetti++;
@@ -1461,6 +1503,7 @@ void loop() {
     return;
   }
   if (p[2] == T_CMD && len > 5) {
+    if (!cmdNuovo(p, len)) return;
     uint16_t a = (p[3] << 8) | p[4];
     if (a == 0xFFFF || a == mioId) {
       p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); String tl = t; tl.toLowerCase();
@@ -1803,7 +1846,10 @@ void loop() {
     int st = radio.readData(p, min(len, sizeof(p)));
     float rs = radio.getRSSI();
     radio.startReceive();
-    bool chat = st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p)), rs);
+    len = min(len, sizeof(p));
+    bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
+    if (st == RADIOLIB_ERR_NONE && !copia) relAccoda(p, len, mioId);
+    bool chat = st == RADIOLIB_ERR_NONE && chatRicevi(p, len, rs);
     // fine partita dall'HQ: "vittoria 1|2" a tutti -> scritta grande anche sul LoRa del caposquadra
     if (st == RADIOLIB_ERR_NONE && !chat && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_CMD && ((p[3] << 8) | p[4]) == 0xFFFF) {
       p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); t.toLowerCase();
@@ -1820,7 +1866,7 @@ void loop() {
       esci("{\"risposta\":\"" + idTesto(id) + "\",\"testo\":\"" + t + "\",\"rssiLora\":" + String((int)rs) + "}");
     }
   }
-  chatLoop(); chatRiprova();
+  chatLoop(); chatRiprova(); relLoop();
   bool vedoMsg = msgNuovo && millis() - msgDa < 60000;
   // tasto: schermo spento -> lo accende; con un messaggio -> lo chiude; altrimenti giorno -> notte 3 -> 2 -> 1 -> giorno. Tenuto premuto: manda la posizione
   int pr = pulsante();
