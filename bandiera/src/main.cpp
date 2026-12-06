@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.10.4"
+#define VERSIONE "1.10.5"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -710,13 +710,15 @@ String jsonStato() {
              ",\"contesa\":" + (contesa ? "true" : "false") + ",\"pausa\":" + (pausa ? "true" : "false") + ",\"ospedale\":" + (ospedale ? "true" : "false") + ",\"rinati\":" + String(rinati) + ",\"soglia\":" + String(soglia) + ",\"tempo\":" + String(tempoConq) +
              ",\"batt\":" + String(batteria()) + ",\"gps\":" + (gps.location.isValid() ? "true" : "false") + ",\"gpsFisso\":" + (posFissa() ? "true" : "false") + ",\"spostata\":" + (spostata() ? "true" : "false") + (posFissa() ? String(",\"lat\":") + String(mLat, 6) + ",\"lon\":" + String(mLon, 6) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"tx\":" + String(ultimoTx) + ",\"pmu\":\"" + pmuNome + "\",\"radio\":\"" + chipRadio + "\",\"diag\":\"" + diagnosi + "\",\"tag\":[";
   uint32_t ora = millis(); bool primo = true;
+  // copia veloce dentro la sezione critica, le String (che allocano memoria) fuori: dentro potevano bloccare la scheda
+  struct C { uint16_t n; uint8_t f; int8_t r; } cp[MAX_TAG]; int nc = 0;
   portENTER_CRITICAL(&muxTag);
-  for (int i = 0; i < nTag; i++) {
-    if (ora - tags[i].visto >= validoMs) continue;
-    char b[72]; snprintf(b, sizeof(b), "%s{\"n\":%u,\"f\":\"%s\",\"rssi\":%d%s}", primo ? "" : ",", tags[i].minor, nomeFaz(tags[i].major), (int)tags[i].rssi, morto(tags[i].major, tags[i].minor) ? ",\"m\":1" : "");
+  for (int i = 0; i < nTag && nc < MAX_TAG; i++) { if (ora - tags[i].visto >= validoMs) continue; cp[nc++] = { tags[i].minor, tags[i].major, (int8_t)constrain((int)tags[i].rssi, -127, 0) }; }
+  portEXIT_CRITICAL(&muxTag);
+  for (int i = 0; i < nc; i++) {
+    char b[72]; snprintf(b, sizeof(b), "%s{\"n\":%u,\"f\":\"%s\",\"rssi\":%d%s}", primo ? "" : ",", cp[i].n, nomeFaz(cp[i].f), (int)cp[i].r, morto(cp[i].f, cp[i].n) ? ",\"m\":1" : "");
     s += b; primo = false;
   }
-  portEXIT_CRITICAL(&muxTag);
   s += "]";
   if (base) s += ",\"base\":\"" + String(nomeFaz(base)) + "\",\"attesa\":" + String(inAttesa()) + ",\"rinati\":" + String(rinati) + ",\"puzzle\":" + String(puzzlePct()) + ",\"vitt\":" + (vittoria ? "true" : "false");
   return s + "}";

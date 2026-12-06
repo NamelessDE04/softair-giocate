@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.07';
+  var VERSIONE = '1.08';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -2708,10 +2708,16 @@
       var ultime = letture.filter(function (x) { return x != null; }).slice(-3), ora = ultime.length ? Math.round(ultime.reduce(function (a, c) { return a + c; }, 0) / ultime.length) : null;
       var c = curva(TAR[selB] && TAR[selB].punti);
       if (bigEl) { bigEl.textContent = ora != null ? ora + ' dBm' : 'non sentito'; oraEl.textContent = c && ora != null && j ? 'Secondo la curva è a circa ' + metriPer(c, ora).toFixed(1).replace('.', ',') + ' m · ' + (ora >= j.soglia ? 'DENTRO' : 'FUORI') + ' (soglia ' + j.soglia + ' dBm)' : ''; }
-      var f2 = [b.via, ids.join(), selB, selT, tags.map(function (t) { return t.f + t.n; }).sort().join(), !!registra, registra && registra.v.length, JSON.stringify(TAR[selB] || {}), j && j.soglia].join('|');
+      var f2 = [b.via, b.righe.length, ids.join(), selB, selT, tags.map(function (t) { return t.f + t.n; }).sort().join(), !!registra, registra && registra.v.length, JSON.stringify(TAR[selB] || {}), j && j.soglia].join('|');
       if (f2 === firma) return; firma = f2;
       corpo.innerHTML = ''; bigEl = oraEl = null;
-      if (!ids.length) { corpo.appendChild(el('p', 'hint', b.via ? 'In attesa di una bandiera… (accendila, aspetta il primo stato)' : 'Collega l\'HQ o una bandiera.')); return; }
+      if (!ids.length) {
+        corpo.appendChild(el('p', 'hint', b.via ? 'In attesa di una bandiera… (accendila, aspetta il primo stato: fino a 20 s)' : 'Collega l\'HQ o una bandiera.'));
+        // bandiera col cavo: le chiedo subito lo stato ogni 3 s
+        if (b.via && !viaHq() && !disegna.chiesto) { disegna.chiesto = true; bancoInvia('ogni 3'); }
+        if (b.via) { var ul = b.righe.slice(-4); if (ul.length) { var pr = el('pre', null, 'Ultime righe ricevute:\n' + ul.join('\n')); pr.style.cssText = 'white-space:pre-wrap;font-size:11px;opacity:.8'; corpo.appendChild(pr); } }
+        return;
+      }
       var k = el('div', 'carta'); corpo.appendChild(k);
       var sb = select(ids.map(function (id) { var x = b.basi && b.basi[id]; return [id, x ? 'BASE ' + (x.f === 'blu' ? 'BLU' : 'ROSSA') + ' · ' + id : 'Bandiera ' + id]; }), selB); sb.onchange = function () { selB = sb.value; selT = ''; letture = []; firma = ''; disegna(); };
       k.appendChild(campoForm('Bandiera', sb));
