@@ -10,7 +10,7 @@
 #define LORA_SF        10        // spreading factor: 10 = più portata (circa +2,5 dB rispetto a 9), pacchetti un po' più lenti
 #define LORA_CR        5         // coding rate 4/5
 #define LORA_SYNC      0x12      // parola di sincronia "privata" (Meshtastic usa 0x2B)
-#define LORA_POTENZA   17        // dBm (50 mW): consentito su 869,525 MHz
+#define LORA_POTENZA   20        // dBm (100 mW, il massimo del chip): su 869,525 MHz la legge ne consente fino a 500
 
 // ---- Tag Bluetooth dei giocatori (iBeacon)
 // Nell'app del tag imposta: UUID qui sotto, Major = fazione (1 blu, 2 rossa), Minor = numero del tag (1, 2, 3...)

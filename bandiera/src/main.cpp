@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.12.1"
+#define VERSIONE "1.12.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
