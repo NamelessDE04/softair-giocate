@@ -478,6 +478,9 @@
   // ---------- esercitazione bandiere (in un allenamento)
   api.statoEsercizio = function (aid, e) { return db.collection('allenamenti').doc(aid).update({ esercizio: JSON.parse(JSON.stringify(e)) }); };
   api.ascoltaEsercizio = function (aid, cb) { return db.collection('esercizi').doc(aid).onSnapshot(function (s) { cb(s.exists ? s.data() : {}); }, function () { cb({}); }); };
+  // DIRETTA: la situazione vista dall'HQ, pubblicata dal PC collegato e seguita da altri dispositivi (serve internet)
+  api.scriviDiretta = function (d) { return db.collection('diretta').doc('hq').set(JSON.parse(JSON.stringify(d))); };
+  api.ascoltaDiretta = function (cb) { return db.collection('diretta').doc('hq').onSnapshot(function (x) { cb(x.exists ? x.data() : null); }, function () { cb(null); }); };
   api.salvaChat = function (aid, k, m) { return db.collection('esercizi').doc(aid).collection('chat').doc(k).set(m, { merge: true }); };
   api.leggiChat = function (aid) { return db.collection('esercizi').doc(aid).collection('chat').get().then(function (q) { return q.docs.map(function (x) { return x.data(); }); }); };
   api.aggiornaEsercizio = function (aid, d) { return db.collection('esercizi').doc(aid).set(JSON.parse(JSON.stringify(d)), { merge: true }); };

@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.11';
+  var VERSIONE = '1.12';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -102,7 +102,7 @@
     app.innerHTML = ''; window.scrollTo(0, 0);
     $('pieno').hidden = true; $('pieno').innerHTML = '';
     document.body.classList.remove('a-pieno');
-    var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
+    var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, diretta: pagDiretta, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
     (r || home)(c.p);
   }
   function aPieno() { document.body.classList.add('a-pieno'); var p = $('pieno'); p.hidden = false; p.innerHTML = ''; return p; }
@@ -166,6 +166,7 @@
     voci.push(['profilo', 'Profilo', function () { vai('profilo'); }]);
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
     if (st.dev || (st.ruolo && st.ruolo !== 'truppa')) voci.push(['chat', 'Chat LoRa', function () { vai('chat'); }]);
+    if (!TOOL && (st.dev || (st.ruolo && st.ruolo !== 'truppa'))) voci.push(['diretta', 'Diretta HQ', function () { vai('diretta'); }]);
     if (st.dev || P('conflitti')) voci.push(['prova', 'Prova e test', function () { vai('lab'); }]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
     }
@@ -2912,14 +2913,22 @@
     return k;
   }
   // ================= PROVA E TEST (fuori da ogni evento): bandiere LoRa sulla cartina vera, mortaio simulato, strumenti
-  function pagLab(arg) {
-    testata('Prova e test');
+  function pagDiretta(arg) { pagLab(arg, true); }
+  function pagLab(arg, diretta) {
+    testata(diretta ? 'Diretta HQ' : 'Prova e test');
     var st = S.stato();
-    if (!st.dev && !P('conflitti')) { app.appendChild(el('p', 'hint', 'Non disponibile.')); return; }
+    if (!diretta && !st.dev && !P('conflitti')) { app.appendChild(el('p', 'hint', 'Non disponibile.')); return; }
     var campi = D.campi.filter(function (c) { return c.geo; }), b = BANCO;
+    // DIRETTA: si guarda da lontano (internet) quello che vede il PC dell'HQ; niente comandi
+    var DIR = null, stopDir = null;
+    if (diretta) {
+      DIR = { band: {}, pat: {}, basi: {}, oggetti: {}, storia: [], righe: [], patCfg: {}, via: 'ONLINE', avvio: 'DIRETTA', hq: null };
+      b = DIR;
+    }
     var LS = {}; try { LS = JSON.parse(localStorage.getItem('lab') || '{}'); } catch (e) {}
     function salva() { try { localStorage.setItem('lab', JSON.stringify(LS)); } catch (e) {} }
     var cid = arg || LS.campo || (campi[0] && campi[0].id);
+    if (diretta) { app.classList.add('sola-lettura'); }
     LS.pos = LS.pos || {};
     // strumenti
     var tiles = el('div', 'tiles lab-tiles');
@@ -2932,7 +2941,7 @@
       if (!x[4]) return;
       var t = el('button', 'tile'); t.type = 'button'; t.appendChild(el('span', 'tile-ic', x[0])); t.appendChild(el('b', null, x[1])); t.appendChild(el('small', null, x[2])); t.onclick = x[3]; tiles.appendChild(t);
     });
-    app.appendChild(tiles);
+    app.appendChild(tiles); if (diretta) tiles.hidden = true;
     // bandiere sulla cartina
     var k = el('div', 'carta lab-band'); app.appendChild(k);
     k.appendChild(el('h3', null, '⚑ Bandiere sulla cartina'));
@@ -2940,7 +2949,14 @@
     var cs = select(campi.map(function (c) { return [c.id, c.nome]; }), cid);
     cs.onchange = function () { LS.campo = cs.value; salva(); sostituisci('lab', cs.value); };
     k.appendChild(campoForm('Cartina', cs));
-    var bt = el('div', 'riga2'); bt.appendChild(bottone('USB (cavo)', 'accent', bancoUsb)); bt.appendChild(bottone('Bluetooth', '', bancoBle)); k.appendChild(bt);
+    var bt = el('div', 'riga2');
+    if (!diretta) { bt.appendChild(bottone('USB (cavo)', 'accent', bancoUsb)); bt.appendChild(bottone('Bluetooth', '', bancoBle)); }
+    k.appendChild(bt);
+    var dirInfo = el('p', 'hint'); if (diretta) k.appendChild(dirInfo);
+    if (!diretta && !TOOL) {
+      // pubblica online la situazione dell'HQ (se c'è internet), così altri la seguono da «Diretta HQ»
+      bt.appendChild(bottone(LS.pubblica ? '🌐 In diretta online (ferma)' : '🌐 Pubblica in diretta', LS.pubblica ? 'accent' : '', function () { LS.pubblica = !LS.pubblica; salva(); sostituisci('lab', cid); }));
+    }
     var stato = el('div', 'banco-stato'); k.appendChild(stato);
     k.appendChild(el('p', 'hint', 'Collega l\'HQ col cavo USB al PC e premi «USB (cavo)», oppure dal telefono col Bluetooth. Va bene anche una bandiera col cavo, senza HQ. La bandiera compare dove dice il suo GPS; se in casa il GPS non prende, scegli «Mettila qui» e tocca la cartina.'));
     var mapBox = el('div', 'all-mappa lab-mappa'); app.appendChild(mapBox);
@@ -2967,14 +2983,14 @@
       var firmaS = '';
       var ora2 = function (t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); };
       var aggiornaSala = function () {
-        var f = BANCO.storia.length + '|' + CHAT.msg.length + '|' + (CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato);
+        var f = b.storia.length + '|' + (b.storia.length && b.storia[b.storia.length - 1].t) + '|' + CHAT.msg.length + '|' + (CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato);
         if (f === firmaS) return; firmaS = f;
         stL.innerHTML = '';
-        BANCO.storia.slice(-150).reverse().forEach(function (x) {
+        b.storia.slice(-150).reverse().forEach(function (x) {
           var r = el('div', 'sala-ev' + (/VITTORIA/.test(x.testo) ? ' forte' : /VALIGETTA|CHIAVE|OGGETTI|Obiettivo/i.test(x.testo) ? ' ogg' : ''));
           r.appendChild(el('span', 'sala-t', ora2(x.t))); r.appendChild(el('span', null, x.testo)); stL.appendChild(r);
         });
-        if (!BANCO.storia.length) stL.appendChild(el('p', 'hint', 'Ancora niente: gli eventi compaiono qui man mano.'));
+        if (!b.storia.length) stL.appendChild(el('p', 'hint', 'Ancora niente: gli eventi compaiono qui man mano.'));
         chL.innerHTML = '';
         CHAT.msg.slice(-60).reverse().forEach(function (m) {
           var r = el('div', 'sala-ev' + (m.mio ? ' mio' : ''));
@@ -3144,7 +3160,29 @@
     b.cb = function () { if (prima) prima(); if (prossimo) return; prossimo = setTimeout(function () { prossimo = null; disegnaLista(); if (v) v.ridisegna(); }, 400); };
     var tk = setInterval(function () { disegnaLista(); if (v) v.ridisegna(); }, 3000);
     disegnaLista();
-    var ch = chiusura; chiusura = function () { clearInterval(tk); if (salaTk) clearInterval(salaTk); document.body.classList.remove('sala-hq'); b.cb = prima; if (ch) ch(); };
+    var pubTk = null;
+    if (!diretta && LS.pubblica && !TOOL) {
+      pubTk = setInterval(function () {
+        if (!b.via) return;
+        var pulisci = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); delete x.tag; r[k2] = x; }); return r; };
+        S.scriviDiretta({ t: Date.now(), campo: cid, band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
+          storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
+          hq: b.hq ? { lat: b.hq.lat || null, lon: b.hq.lon || null, batt: b.hq.batt } : null,
+          lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).catch(function () {});
+      }, 5000);
+    }
+    if (diretta) {
+      stopDir = S.ascoltaDiretta(function (d) {
+        if (!d) { dirInfo.textContent = 'Nessuna diretta: sul PC dell\'HQ premi «🌐 Pubblica in diretta».'; return; }
+        DIR.band = d.band || {}; DIR.pat = d.pat || {}; DIR.basi = d.basi || {}; DIR.oggetti = d.oggetti || {}; DIR.storia = d.storia || [];
+        DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
+        Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
+        Object.keys(DIR.basi).forEach(function (k2) { DIR.basi[k2].ogg = DIR.basi[k2].ogg || []; });
+        dirInfo.textContent = '📡 Diretta dal PC dell\'HQ · aggiornata ' + new Date(d.t).toLocaleTimeString('it-IT') + (Date.now() - d.t > 30000 ? ' (VECCHIA: il PC non pubblica più)' : '') + (d.vittoria ? ' · VITTORIA ' + (d.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '');
+        disegnaLista(); if (v) v.ridisegna();
+      });
+    }
+    var ch = chiusura; chiusura = function () { clearInterval(tk); if (pubTk) clearInterval(pubTk); if (stopDir) stopDir(); app.classList.remove('sola-lettura'); if (salaTk) clearInterval(salaTk); document.body.classList.remove('sala-hq'); b.cb = prima; if (ch) ch(); };
   }
   function pagMortaioProva(id) {
     testata('Mortaio · BETA');

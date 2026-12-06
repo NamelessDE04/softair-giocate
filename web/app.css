@@ -969,3 +969,5 @@ body.sala-hq main, body.sala-hq #app { max-width: none !important; }
 .sala-t { opacity: .6; margin-right: 6px; font-variant-numeric: tabular-nums; }
 .sala-chat .fz-blu { color: #5aa0ff; } .sala-chat .fz-rossa { color: #ff6b5a; }
 @media (max-width: 900px) { .sala-griglia { grid-template-columns: 1fr; } .sala-sx .lab-mappa { height: 60vh; } .sala-dx { max-height: none; } }
+/* Diretta HQ: si guarda e basta */
+#app.sola-lettura .lab-lista button, #app.sola-lettura .lab-riga button, #app.sola-lettura .sala-box input, #app.sola-lettura .sala-box .riga2 button, #app.sola-lettura > .riga2 button { display: none !important; }
