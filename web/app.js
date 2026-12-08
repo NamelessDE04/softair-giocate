@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.16';
+  var VERSIONE = '1.17';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1783,7 +1783,7 @@
   }
   function bancoBle() {
     if (!navigator.bluetooth) { toast('Bluetooth web non disponibile: serve Chrome su Android o su computer (non iPhone)'); return; }
-    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'AC-HQ' }, { namePrefix: 'AC-INJ' }, { namePrefix: 'AC-LORA' }], optionalServices: [NUS.s] }).then(function (dev) {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'AC-HQ' }, { namePrefix: 'AC-INJ' }, { namePrefix: 'AC-LORA' }, { namePrefix: 'WB-' }], optionalServices: [NUS.s] }).then(function (dev) {
       BANCO.dev = dev; bancoRiga('-- collego ' + dev.name + '…', '##');
       dev.addEventListener('gattserverdisconnected', function () { if (BANCO.via === 'BT') { BANCO.via = null; bancoRiga('-- Bluetooth perso (scollegato o fuori portata)', '##'); } });
       return dev.gatt.connect().then(function (g) { return g.getPrimaryService(NUS.s); }).then(function (s) {

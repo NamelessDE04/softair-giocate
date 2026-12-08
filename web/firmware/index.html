@@ -19,6 +19,8 @@ esp-web-install-button button{font-size:15px;padding:8px 14px;cursor:pointer}
 <a href="https://www.wch-ic.com/downloads/CH343SER_EXE.html">CH9102</a> o <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a>.
 Dopo il caricamento, nella stessa finestra c'è "Logs &amp; Console" per vedere cosa scrive la scheda e mandare comandi.</p>
 
+<div class="r"><b>FIRMWARE UNICO (nuovo, per Workbench)</b> — tutti i ruoli in un solo programma: bandiera, HQ, pattuglia, ripetitore, programmatore beacon. Il ruolo si sceglie da Workbench oppure tenendo premuto il tasto centrale all'accensione (premi = avanti, tieni = OK). La prima volta caricalo cancellando la scheda; agli aggiornamenti dopo, NON cancellare (perderesti ruolo e impostazioni).<br>
+<esp-web-install-button manifest="bin/unico.json"></esp-web-install-button></div>
 <div class="r"><b>Bandiera</b> — conta i tag, fa la conquista e manda tutto via LoRa all'HQ. Luci: striscia WS2812B sul pin 13 oppure due LED semplici (rosso sul pin 25, blu/verde sul pin 4); cicalino sul pin 14.<br>
 <esp-web-install-button manifest="bin/bandiera.json"></esp-web-install-button></div>
 <div class="r"><b>HQ</b> — riceve le bandiere via LoRa; l'app si collega all'HQ via Bluetooth (Android) o USB (computer) dalla pagina <i>Iniettore</i>. Dalla 1.3.0 ascolta anche i tag vicini: i colpiti che restano qualche secondo vicino all'HQ tornano in gioco.<br>
