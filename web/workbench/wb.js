@@ -4,7 +4,7 @@
    Registro dei dispositivi e log stanno nel database (wbDispositivi, wbLog): uguali su PC e telefono. */
 (function () {
   'use strict';
-  var VERSIONE = '1.0.1';
+  var VERSIONE = '1.0.2';
   var NUS = { s: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', rx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', tx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e' };
   var RUOLI = { nessuno: 'Non configurato', bandiera: 'Bandiera', hq: 'HQ', pattuglia: 'Pattuglia', ripetitore: 'Ripetitore', prog: 'Programmatore beacon' };
   var W = {
@@ -175,7 +175,7 @@
   // ---------------------------------------------------------------- database
   function salvaDispositivo(j) {
     if (!W.db || !j.id) return;
-    var d = { id: j.id, ble: j.ble || '', ruolo: j.ruolo, nome: j.nome || '', fw: j.fw || '', batt: j.batt, radio: j.radio || '', cfg: j.cfg || {}, visto: firebase.firestore.FieldValue.serverTimestamp(), da: W.chi, via: W.conn ? W.conn.via : '' };
+    var d = { id: j.id, ble: j.ble || '', ruolo: j.ruolo, nome: j.nome || '', fw: j.fw || '', batt: j.batt, mv: j.mv || 0, radio: j.radio || '', cfg: j.cfg || {}, visto: firebase.firestore.FieldValue.serverTimestamp(), da: W.chi, via: W.conn ? W.conn.via : '' };
     W.db.collection('wbDispositivi').doc(j.id).set(d, { merge: true }).catch(function (e) { console.warn(e); });
   }
   function registra(id, azione, testo) {
@@ -209,7 +209,7 @@
   }
   function datiTesta(p, j) {
     var t = el('div', 'testa');
-    [['Nome', j.nome], ['Ruolo', RUOLI[j.ruolo] || j.ruolo], ['ID', j.id], ['Firmware', j.fw], ['Batteria', j.batt === 255 ? 'USB' : j.batt != null ? j.batt + '%' : '—'],
+    [['Nome', j.nome], ['Ruolo', RUOLI[j.ruolo] || j.ruolo], ['ID', j.id], ['Firmware', j.fw], ['Batteria', (j.batt === 255 ? 'USB' : j.batt != null ? j.batt + '%' : '—') + (j.mv ? ' · ' + (j.mv / 1000).toFixed(2) + ' V' : '')],
      ['Radio', j.radio ? j.radio + (j.lora ? ' ERR ' + j.lora : '') + (j.dbm ? ' · ' + j.dbm + ' dBm' : '') : '—'], ['Bluetooth', j.ble || '—']].forEach(function (x) {
       var d = el('div', 'dato'); d.appendChild(el('b', null, x[0])); d.appendChild(el('span', null, x[1] == null || x[1] === '' ? '—' : String(x[1]))); t.appendChild(d);
     });

@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.0.2"
+#define VERSIONE "2.0.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -96,6 +96,9 @@ uint8_t batteria() {
   int p = PMU->getBatteryPercent();
   return p < 0 ? 255 : (uint8_t)constrain(p, 0, 100);
 }
+// tensione della batteria in millivolt (0 = niente batteria)
+int battMv() { return PMU && PMU->isBatteryConnect() ? (int)PMU->getBattVoltage() : 0; }
+String voltTesto() { int mv = battMv(); return mv ? String(mv / 1000.0, 2) + "V" : String(""); }
 String battTesto(uint8_t b) { return b == 255 ? String("USB") : String(b) + "%"; }
 String idTesto(uint16_t id) { char b[6]; snprintf(b, sizeof(b), "%04X", id); return String(b); }
 const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : "nessuna"; }
@@ -649,7 +652,7 @@ bool leggiPacchetto(uint8_t *p, size_t cap, size_t &n, float &rs, float &sn, boo
 // ================================================================ comandi comuni (Workbench)
 String infoJson() {
   String s = "{\"wb\":\"info\",\"fw\":\"" VERSIONE "\",\"id\":\"" + idTesto(mioId) + "\",\"ble\":\"" + nomeBle() + "\",\"ruolo\":\"" + RUOLO_K[ruolo] + "\",\"nome\":\"" + pulito(nomeDispositivo()) +
-             "\",\"batt\":" + String(batteria()) + ",\"pmu\":\"" + pmuNome + "\",\"oled\":" + (haOled ? "true" : "false");
+             "\",\"batt\":" + String(batteria()) + ",\"mv\":" + String(battMv()) + ",\"pmu\":\"" + pmuNome + "\",\"oled\":" + (haOled ? "true" : "false");
   if (conLoRa()) s += ",\"radio\":\"" + String(chipRadio) + "\",\"lora\":" + String(statoLoRa) + ",\"dbm\":" + String(potenzaLoRa) + ",\"ripetuti\":" + String(nRipetuti);
   s += ",\"cfg\":{"; bool primo = true;
   for (int i = 0; i < N_IMP; i++) { if (!delRuolo(IMP[i])) continue; s += String(primo ? "" : ",") + "\"" + IMP[i].k + "\":" + impJson(IMP[i]); primo = false; }
@@ -1031,6 +1034,7 @@ void schermo() {
   oled.setTextSize(4); oled.setCursor((128 - (2 * 24 - 4)) / 2, 12); oled.print("HQ");
   centra(String(saltiRete) + (saltiRete == 1 ? " salto  " : " salti  ") + (bleConnesso ? "APP BT" : usbVisto ? "APP USB" : "APP --"), 46, 1);
   oled.setTextSize(1); oled.setCursor(0, 56); oled.print("RX " + String(nPacchetti));
+  centra(voltTesto(), 56, 1);
   versioneAngolo();
   oled.display();
 }
@@ -1093,7 +1097,7 @@ void loop() {
   if (millis() - battito > 10000) {
     battito = millis();
     esci("{\"hq\":\"" + idTesto(mioId) + "\",\"fw\":\"" VERSIONE "\",\"nome\":\"" + pulito(nomeDispositivo()) + "\",\"pacchetti\":" + String(nPacchetti) + ",\"scartati\":" + String(nScartati) + ",\"ripetuti\":" + String(nRipetuti) + ",\"lora\":" + String(statoLoRa) +
-         ",\"radio\":\"" + chipRadio + "\",\"freq\":" + String(frequenza, 3) + ",\"salti\":" + String(saltiRete) + ",\"batt\":" + String(batteria()) +
+         ",\"radio\":\"" + chipRadio + "\",\"freq\":" + String(frequenza, 3) + ",\"salti\":" + String(saltiRete) + ",\"batt\":" + String(batteria()) + ",\"mv\":" + String(battMv()) +
          (gps.location.isValid() && gps.location.age() < 10000 && gps.hdop.hdop() < 3 ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) : String("")) + ",\"sat\":" + String(gps.satellites.value()) + "}");
   }
   delay(5);
