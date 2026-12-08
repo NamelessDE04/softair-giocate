@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.0.1"
+#define VERSIONE "2.0.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1026,11 +1026,11 @@ bool appCollegata() { return bleConnesso || usbVisto; }
 void schermo() {
   if (!haOled) return;
   oled.clearDisplay(); oled.setTextColor(SSD1306_WHITE); oled.setFont(nullptr); oled.setTextSize(1);
-  oled.setCursor(0, 0); oled.print(statoLoRa ? "LORA ERR " + String(statoLoRa) : String(frequenza, 3) + " " + String(saltiRete) + " salti");
+  oled.setCursor(0, 0); oled.print(statoLoRa ? "LORA ERR " + String(statoLoRa) : String(frequenza, 3));
   battAltoDestra();
-  oled.setTextSize(5); oled.setCursor((128 - 2 * 30) / 2, 12); oled.print("HQ");
-  oled.setTextSize(1); oled.setCursor(0, 53); oled.print("RX " + String(nPacchetti));
-  centra(appCollegata() ? (bleConnesso ? "APP BT" : "APP USB") : "APP --", 53, 1);
+  oled.setTextSize(4); oled.setCursor((128 - (2 * 24 - 4)) / 2, 12); oled.print("HQ");
+  centra(String(saltiRete) + (saltiRete == 1 ? " salto  " : " salti  ") + (bleConnesso ? "APP BT" : usbVisto ? "APP USB" : "APP --"), 46, 1);
+  oled.setTextSize(1); oled.setCursor(0, 56); oled.print("RX " + String(nPacchetti));
   versioneAngolo();
   oled.display();
 }
