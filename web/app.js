@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.18';
+  var VERSIONE = '1.19';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -3010,8 +3010,10 @@
     function posDi(id) { var j = b.band[id]; if (j && j.gpsFisso && j.lat) return { lat: j.lat, lon: j.lon, gps: true }; var p = LS.pos[cid + '/' + id]; return p ? { lat: p.lat, lon: p.lon, gps: false } : null; }
     // base: la posizione messa a mano vince sul GPS (il GPS serve solo se non l'hai messa)
     function posBase(id) { var p = LS.pos[cid + '/' + id]; if (p) return { lat: p.lat, lon: p.lon, gps: false }; var x = b.basi[id]; return x && x.lat ? { lat: x.lat, lon: x.lon, gps: true } : null; }
+    // HQ col firmware unico 2.x: le bandiere non accettano comandi via radio (si configurano da vicino con Workbench)
+    function fwUnico() { return !!(b.hq && /^2\./.test(String(b.hq.fw || ''))); }
     function scegli(msg, cb) { tocca = cb; mapBox.classList.add('scegli'); mapBox.scrollIntoView({ behavior: 'smooth' }); toast(msg); }
-    azioni.appendChild(bottone('🔇 Silenzia tutte', '', function () { LS.muto = LS.muto || {}; Object.keys(b.band).forEach(function (id) { LS.muto[id] = true; }); salva(); bancoInvia('cmd tutte muto 1'); toast('Cicalini spenti su tutte le bandiere'); disegnaLista(); }));
+    azioni.appendChild(bottone('🔇 Silenzia tutte', '', function () { if (fwUnico()) { toast('Con il firmware unico il muto si mette da Workbench, scheda per scheda'); return; } LS.muto = LS.muto || {}; Object.keys(b.band).forEach(function (id) { LS.muto[id] = true; }); salva(); bancoInvia('cmd tutte muto 1'); toast('Cicalini spenti su tutte le bandiere'); disegnaLista(); }));
     azioni.appendChild(bottone('✹ Simula un colpo di mortaio', 'accent', function () {
       scegli('Tocca dove cade il colpo', function (pt) {
         colpi.push({ lat: pt.lat, lon: pt.lon, t: Date.now() }); suonoImpatto(false);
@@ -3062,12 +3064,13 @@
       r0.appendChild(sSalti);
       r0.appendChild(bottone('🏥 Ospedale su tutte', 'piccolo', function () { bancoInvia('cmd tutte ospedale 1'); toast('Le bandiere fanno anche da ospedale (rigenerazione per chi le tiene)'); }));
       r0.appendChild(bottone('Ospedale spento', 'piccolo', function () { bancoInvia('cmd tutte ospedale 0'); }));
-      r.appendChild(r0);
+      if (fwUnico()) r.appendChild(el('small', null, 'HQ col firmware unico ' + b.hq.fw + ': da qui si guarda e basta. Pausa, ospedale, partite e comandi alle bandiere non ci sono più; nome, soglia, tempo e muto si cambiano da vicino con Workbench.'));
+      else r.appendChild(r0);
       r2.appendChild(bottone('Due bandiere', 'piccolo' + (p === 1 ? ' accent' : ''), function () { aHq('partita 1'); b.partita = 1; b.vittoria = null; toast('Due bandiere: NEUTRE e in pausa. Piazzale, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('Valigia e chiave', 'piccolo' + (p === 2 ? ' accent' : ''), function () { aHq('partita 2'); b.partita = 2; b.vittoria = null; b.missione = null; toast('Valigia e chiave: bandiere in pausa. Dai il colore alle bandiere, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('↻ Nuova manche', 'piccolo', function () { aHq('partita reset'); b.vittoria = null; b.missione = null; toast('Nuova manche: bandiere in pausa. Spostale, poi ▶ VIA!'); disegnaLista(); }));
       r2.appendChild(bottone('Spegni partita', 'piccolo', function () { aHq('partita 0'); b.partita = 0; b.vittoria = null; disegnaLista(); }));
-      r.appendChild(r2);
+      if (!fwUnico()) r.appendChild(r2);
       if (viaLora) {
         var ris = BANCO.storia.filter(function (x) { return /^Risposta via radio/.test(x.testo) && Date.now() - x.t < 120000; }).slice(-4);
         ris.forEach(function (x) { r.appendChild(el('small', null, '↩ ' + x.testo.replace('Risposta via radio da ', ''))); });
@@ -3122,6 +3125,7 @@
         r.appendChild(el('small', null, p ? (p.gps ? 'GPS: ' : 'Messa a mano: ') + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + (p.gps ? '' : ' (il GPS non ha il fix)') : 'Posizione sconosciuta: GPS senza fix'));
         var r2 = el('div', 'riga2');
         r2.appendChild(bottone('📍 Mettila qui', 'piccolo', function () { scegli('Tocca dove si trova la bandiera ' + id, function (pt) { LS.pos[cid + '/' + id] = { lat: pt.lat, lon: pt.lon }; salva(); if (v) v.ridisegna(); disegnaLista(); }); }));
+        if (!fwUnico()) {
         r2.appendChild(bottone('🔊 Prova', 'piccolo', function () { bancoInvia('cmd ' + id + ' test'); toast('Comando mandato: la bandiera lampeggia e suona'); }));
         r2.appendChild(bottone('Coordinate 20 min', 'piccolo', function () { bancoInvia('cmd ' + id + ' posizione 20'); toast('Sul display della bandiera per 20 minuti'); }));
         r2.appendChild(bottone(j.ospedale ? '🏥 Ospedale: SÌ' : '🏥 Ospedale: no', 'piccolo' + (j.ospedale ? ' accent' : ''), function () { bancoInvia('cmd ' + id + ' ospedale ' + (j.ospedale ? 0 : 1)); toast(id + (j.ospedale ? ': ospedale spento' : ': fa anche da ospedale')); }));
@@ -3135,6 +3139,7 @@
           var m = !LS.muto[id]; LS.muto[id] = m; salva(); bancoInvia('cmd ' + id + ' muto ' + (m ? 1 : 0));
           toast(m ? 'Cicalino spento (resta spento anche dopo il riavvio; sul display c\'è MUTO)' : 'Cicalino riattivato'); disegnaLista();
         }));
+        }
         r.appendChild(r2); lista.appendChild(r);
       });
       if (!ids.length) lista.appendChild(el('p', 'hint', b.via ? 'Ancora nessuna bandiera: arriva entro 20 secondi dall\'accensione.' : ''));
