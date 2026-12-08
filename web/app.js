@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.14';
+  var VERSIONE = '1.15';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -452,6 +452,7 @@
       ['partita 1', 'partita DUE BANDIERE: l\'HQ dichiara vincitore chi le tiene tutte (sirena su tutte le bandiere)'],
       ['partita 2', 'partita VALIGIA E CHIAVE: chi porta all\'HQ valigetta + chiave prende l\'obiettivo (per sempre); vince se tiene anche tutte le bandiere'],
       ['partita reset', 'nuova manche: toglie la vittoria'],
+      ['cmd tutte salti 3', 'rete a maglia: quanti ponti in fila può fare un messaggio (1-10). Sul singolo LoRa col cavo: "salti 3"'],
       ['cmd tutte ospedale 1', 'le bandiere fanno anche da OSPEDALE: chi tocca la bandiera della sua fazione si rigenera dopo l\'attesa ("cmd tutte attesa 60", "cmd tutte rigsoglia -55")'],
       ['attesa 60', 'rigenerazione all\'HQ (dopo la consegna degli oggetti): secondi di attesa; "rigsoglia -60" = quanto vicino'],
       ['cmd tutte pausa 1', 'bandiere IN PAUSA: non contano e non suonano (per spostarle); "cmd tutte pausa 0" = VIA!'],
@@ -3053,6 +3054,9 @@
       r0.appendChild(bottone('⏸ Pausa (trasporto)', 'piccolo', function () { bancoInvia('cmd tutte pausa 1'); toast('Bandiere in pausa: non contano e non suonano'); }));
       r0.appendChild(bottone('▶ VIA!', 'accent piccolo', function () { bancoInvia('cmd tutte pausa 0'); toast('VIA! Le bandiere contano'); }));
       r0.appendChild(bottone('👤 Invia i nomi', 'piccolo', function () { mandaNomi(viaLora); }));
+      var sSalti = select([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return [String(n), 'Rete: ' + n + (n === 1 ? ' salto' : ' salti')]; }), String(LS.salti || 3));
+      sSalti.onchange = function () { LS.salti = +sSalti.value; salva(); bancoInvia('cmd tutte salti ' + sSalti.value); if (!viaLora) bancoInvia('salti ' + sSalti.value); toast('Rete a maglia: fino a ' + sSalti.value + ' salti (a bandiere e LoRa che sentono il comando)'); };
+      r0.appendChild(sSalti);
       r0.appendChild(bottone('🏥 Ospedale su tutte', 'piccolo', function () { bancoInvia('cmd tutte ospedale 1'); toast('Le bandiere fanno anche da ospedale (rigenerazione per chi le tiene)'); }));
       r0.appendChild(bottone('Ospedale spento', 'piccolo', function () { bancoInvia('cmd tutte ospedale 0'); }));
       r.appendChild(r0);

@@ -31,7 +31,7 @@
 #error "Scegli l'ambiente bandiera, hq, tag, pattuglia o iniettore in PlatformIO"
 #endif
 
-#define VERSIONE "1.12.2"
+#define VERSIONE "1.13.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -452,28 +452,47 @@ String chatJson(const uint8_t *p, size_t n, float rssi) {
 #define T_RISP 0x11
 #define TESTA 25
 
-// ---------------------------------------------------------------- RIPETITORE (rete a maglia, un salto)
-// Bandiere e LoRa caposquadra ripetono una volta stati, posizioni, comandi e risposte degli altri: così una bandiera
-// lontana arriva all'HQ passando da chi sta in mezzo. La copia ripetuta comincia con 'a' (minuscola) e non si ripete più.
-// Chi riceve rimette 'A' e la tratta come l'originale (i comandi sono tutti "imposta a", ripeterli non fa danni).
-struct RelVisto { uint32_t h, t; } relVisti[32]; int relN = 0;
-struct RelCoda { uint8_t b[120]; uint8_t n; uint32_t quando; } relCoda[3]; int relNc = 0;
-uint32_t nRipetuti = 0;
+// ---------------------------------------------------------------- RIPETITORE (rete a maglia, da 1 a 10 salti)
+// Bandiere e LoRa caposquadra ripetono stati, posizioni, comandi e risposte degli altri: così un dispositivo lontano
+// arriva all'HQ passando da chi sta in mezzo, anche con più ponti in fila. Il primo byte dice quanti salti restano:
+// 'A' = originale; 0xE0 + n = copia ripetuta a cui restano n salti (la vecchia 'a' = 0). Chi riceve rimette 'A'.
+// Ogni dispositivo ripete lo stesso messaggio al massimo UNA volta; se ne sente già 2 copie da altri, lascia perdere.
+// "salti N" (1-10) su ogni dispositivo, o dall'HQ "cmd tutte salti N".
+struct RelVisto { uint32_t h, t; uint8_t copie; bool fatto; } relVisti[40]; int relN = 0;
+struct RelCoda { uint8_t b[120]; uint8_t n; uint32_t quando, h; } relCoda[4]; int relNc = 0;
+uint32_t nRipetuti = 0; int saltiRete = -1;
+int salti() { if (saltiRete < 0) saltiRete = constrain((int)pref.getUChar("salti", 3), 1, 10); return saltiRete; }
+String impostaSalti(int n) { saltiRete = constrain(n, 1, 10); pref.putUChar("salti", saltiRete); return "rete a maglia: fino a " + String(saltiRete) + (saltiRete == 1 ? " salto" : " salti"); }
 uint32_t relHash(const uint8_t *p, size_t n) { uint32_t h = 2166136261u; for (size_t i = 1; i < n; i++) { h ^= p[i]; h *= 16777619u; } return h ^ n; }
-bool relGiaVisto(uint32_t h) {
+RelVisto *relCerca(uint32_t h, bool crea) {
   uint32_t ora = millis();
-  for (int i = 0; i < relN; i++) if (relVisti[i].h == h && ora - relVisti[i].t < 90000) return true;
-  int k = relN < 32 ? relN++ : (int)(ora % 32); relVisti[k] = { h, ora }; return false;
+  for (int i = 0; i < relN; i++) if (relVisti[i].h == h && ora - relVisti[i].t < 90000) return &relVisti[i];
+  if (!crea) return nullptr;
+  int k = relN < 40 ? relN++ : (int)(ora % 40); relVisti[k] = { h, ora, 0, false }; return &relVisti[k];
 }
-// da chiamare appena letto un pacchetto: true = era una copia ripetuta (p[0] torna 'A')
-bool relNormalizza(uint8_t *p, size_t n) { if (n > 2 && p[0] == 'a' && p[1] == 'C') { p[0] = 'A'; relGiaVisto(relHash(p, n)); return true; } return false; }
-void relAccoda(const uint8_t *p, size_t n, uint16_t mio) {
+bool relGiaVisto(uint32_t h) { bool c = relCerca(h, false) != nullptr; relCerca(h, true); return c; }
+// appena letto un pacchetto: -1 = originale, altrimenti i salti che restano alla copia (p[0] torna 'A')
+int relNormalizza(uint8_t *p, size_t n) {
+  if (n < 3 || p[1] != 'C') return -1;
+  int resta;
+  if (p[0] == 'A') return -1;
+  else if (p[0] == 'a') resta = 0;
+  else if ((p[0] & 0xF0) == 0xE0) resta = p[0] & 0x0F;
+  else return -1;
+  p[0] = 'A';
+  RelVisto *v = relCerca(relHash(p, n), true); if (v->copie < 250) v->copie++;
+  return resta;
+}
+void relAccoda(const uint8_t *p, size_t n, uint16_t mio, int resta) {
   if (n < 5 || n > 120 || p[0] != 'A' || p[1] != 'C') return;
   uint8_t t = p[2]; if (t != T_STATO && t != T_PAT && t != T_CMD && t != T_RISP && t != 6) return;
-  if (t != T_CMD && (((uint16_t)p[3] << 8) | p[4]) == mio) return;           // i miei pacchetti no
-  if (t == T_CMD && (((uint16_t)p[3] << 8) | p[4]) == mio) return;           // un comando solo per me: non serve ripeterlo
-  if (relGiaVisto(relHash(p, n)) || relNc >= 3) return;
-  RelCoda &c = relCoda[relNc++]; memcpy(c.b, p, n); c.b[0] = 'a'; c.n = n; c.quando = millis() + random(300, 1500);
+  if ((((uint16_t)p[3] << 8) | p[4]) == mio) return;                       // i miei pacchetti, o un comando solo per me
+  int budget = resta < 0 ? salti() - 1 : resta - 1;                       // salti che restano alla mia copia
+  if (budget < 0) return;
+  uint32_t h = relHash(p, n); RelVisto *v = relCerca(h, true);
+  if (v->fatto || relNc >= 4) return;
+  v->fatto = true;
+  RelCoda &c = relCoda[relNc++]; memcpy(c.b, p, n); c.b[0] = 0xE0 | (uint8_t)min(budget, 15); c.n = n; c.h = h; c.quando = millis() + random(300, 1500);
 }
 // un comando arriva più volte (originale + copie dei ripetitori): si esegue una volta sola
 bool cmdNuovo(const uint8_t *p, size_t n) {
@@ -484,7 +503,9 @@ bool cmdNuovo(const uint8_t *p, size_t n) {
 int trasmetti(const uint8_t *p, size_t n);
 void relLoop() {
   if (!relNc || millis() < relCoda[0].quando) return;
-  trasmetti(relCoda[0].b, relCoda[0].n); nRipetuti++;
+  RelVisto *v = relCerca(relCoda[0].h, false);
+  if (!(v && v->copie >= 2)) { trasmetti(relCoda[0].b, relCoda[0].n); nRipetuti++; }   // già ripetuto da 2 altri: inutile
+
   for (int i = 1; i < relNc; i++) relCoda[i - 1] = relCoda[i];
   relNc--; if (relNc) relCoda[0].quando = max<uint32_t>(relCoda[0].quando, millis() + (uint32_t)random(200, 700));
 }
@@ -954,6 +975,7 @@ String comando(String c) {
   c.trim(); String low = c; low.toLowerCase();
   int sp = low.indexOf(' '); String k = sp < 0 ? low : low.substring(0, sp), v = sp < 0 ? "" : low.substring(sp + 1); v.trim();
   { String rf = comandoFreq(low); if (rf.length()) return rf; }
+  if (k == "salti" && v.length()) return impostaSalti(v.toInt());
   if (k == "soglia" && v.length()) { soglia = constrain(v.toInt(), -120, -20); salva(); return "soglia " + String(soglia) + " dBm"; }
   if (k == "tempo" && v.length()) { tempoConq = constrain(v.toInt(), 5, 3600); salva(); return "conquista in " + String(tempoConq) + " s"; }
   if (k == "luce" && v.length()) { luce = constrain(v.toInt(), 5, 255); salva(); return "luce " + String(luce); }
@@ -1011,8 +1033,8 @@ void ascoltaRadio() {
   float rsC = radio.getRSSI(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
   radio.startReceive();
   len = min(len, sizeof(p) - 1);
-  bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
-  if (st == RADIOLIB_ERR_NONE && !copia) relAccoda(p, len, mioId);
+  int resta = st == RADIOLIB_ERR_NONE ? relNormalizza(p, len) : -1;
+  if (st == RADIOLIB_ERR_NONE) relAccoda(p, len, mioId, resta);
   if (st == RADIOLIB_ERR_NONE && chatRicevi(p, len, rsC)) return;   // chat: la bandiera la ripete e basta
   if (st == RADIOLIB_ERR_NONE && len >= TESTA && p[0] == 'A' && p[1] == 'C' && p[2] == T_STATO) {
     // stato di un'altra bandiera: ci interessa solo la sua posizione
@@ -1438,6 +1460,7 @@ void comando(String c) {
   c.trim(); if (!c.length()) return;
   String low = c; low.toLowerCase();
   { String rf = comandoFreq(low); if (rf.length()) { registro(rf); return; } }
+  if (low.startsWith("salti ")) { registro("HQ: " + impostaSalti(low.substring(6).toInt()) + " (l'HQ non ripete; per gli altri: cmd tutte salti N)"); return; }
   if (low.startsWith("partita")) {   // partita 1 | partita 2 | partita 0 (spenta) | partita reset
     String v = low.substring(7); v.trim();
     if (v == "reset" || v == "nuova") { vincitore = 0; missione = 0; oggHq[1] = oggHq[2] = false; }
@@ -1529,7 +1552,7 @@ void loop() {
   int st = radio.readData(p, min(len, sizeof(p)));
   float rs = radio.getRSSI(), sn = radio.getSNR(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
   radio.startReceive();
-  if (st == RADIOLIB_ERR_NONE && relNormalizza(p, min(len, sizeof(p)))) nRipetuti++;   // arrivato tramite un ripetitore
+  if (st == RADIOLIB_ERR_NONE && relNormalizza(p, min(len, sizeof(p))) >= 0) nRipetuti++;   // arrivato tramite un ripetitore
   if (st == RADIOLIB_ERR_NONE && chatRicevi(p, min(len, sizeof(p)), rs)) { nPacchetti++; return; }
   if (st != RADIOLIB_ERR_NONE || len < 5 || p[0] != 'A' || p[1] != 'C') { nScartati++; registro("pacchetto scartato (err " + String(st) + ", " + String(len) + " byte, " + String((int)rs) + " dBm)"); return; }
   nPacchetti++;
@@ -1789,6 +1812,7 @@ void stato() {   // per l'app: chi sono e come sto
 void comandoPat(const String &c0) {
   String c = c0; c.trim(); String low = c; low.toLowerCase();
   { String rf = comandoFreq(low); if (rf.length()) { esci("{\"log\":\"" + rf + "\"}"); return; } }
+  if (low.startsWith("salti ")) { esci("{\"log\":\"" + impostaSalti(low.substring(6).toInt()) + "\"}"); return; }
   if (low.startsWith("chi ")) {   // chi blu|rossa|- <nome>
     String r = c.substring(4); r.trim(); int sp = r.indexOf(' ');
     String f = sp > 0 ? r.substring(0, sp) : r; String n = sp > 0 ? r.substring(sp + 1) : "";
@@ -1895,12 +1919,13 @@ void loop() {
     float rs = radio.getRSSI(); if (st == RADIOLIB_ERR_NONE) ultimoRx = millis();
     radio.startReceive();
     len = min(len, sizeof(p));
-    bool copia = st == RADIOLIB_ERR_NONE && relNormalizza(p, len);
-    if (st == RADIOLIB_ERR_NONE && !copia) relAccoda(p, len, mioId);
+    int resta = st == RADIOLIB_ERR_NONE ? relNormalizza(p, len) : -1;
+    if (st == RADIOLIB_ERR_NONE) relAccoda(p, len, mioId, resta);
     bool chat = st == RADIOLIB_ERR_NONE && chatRicevi(p, len, rs);
     // fine partita dall'HQ: "vittoria 1|2" a tutti -> scritta grande anche sul LoRa del caposquadra
     if (st == RADIOLIB_ERR_NONE && !chat && len > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_CMD && ((p[3] << 8) | p[4]) == 0xFFFF) {
       p[min(len, sizeof(p) - 1)] = 0; String t = String((char *)p + 5); t.trim(); t.toLowerCase();
+      if (t.startsWith("salti ") && cmdNuovo(p, len)) esci("{\"log\":\"" + impostaSalti(t.substring(6).toInt()) + "\"}");
       if (t.startsWith("vittoria ")) {
         String v = t.substring(9); v.trim(); uint8_t f = v.startsWith("b") || v == "1" ? 1 : v.startsWith("r") || v == "2" ? 2 : 0;
         static uint8_t vista = 0;
