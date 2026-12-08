@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.0.3"
+#define VERSIONE "2.1.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1024,10 +1024,55 @@ void ricorda(uint16_t id, const String &s) {
   if (i == nUltime) { if (nUltime < 16) nUltime++; else i = 0; }
   ultime[i].id = id; ultime[i].s = s;
 }
+// ---- dispositivi della rete sentiti dall'HQ: nome (dagli annunci), ruolo, segnale dell'ultimo pacchetto
+struct Nodo { uint16_t id; char nome[13]; uint8_t ruolo; int rssi; float snr; uint32_t visto; bool rip; };
+#define MAX_NODI 24
+Nodo nodi[MAX_NODI]; int nNodi = 0;
+uint8_t pagina = 0;   // 0 = HQ, 1 = RETE (tasto centrale: cambia)
+void nodoVisto(uint16_t id, float rssi, float snr, bool rip, const String &nome = "", int ruoloN = -1) {
+  if (id == mioId) return;
+  int i = 0; for (; i < nNodi; i++) if (nodi[i].id == id) break;
+  if (i == nNodi) {
+    if (nNodi < MAX_NODI) nNodi++;
+    else { i = 0; for (int k = 1; k < nNodi; k++) if (nodi[k].visto < nodi[i].visto) i = k; }   // piena: tolgo il più vecchio
+    memset(&nodi[i], 0, sizeof(Nodo)); nodi[i].id = id;
+  }
+  Nodo &n = nodi[i];
+  n.rssi = (int)rssi; n.snr = snr; n.visto = millis(); n.rip = rip;
+  if (nome.length()) { strncpy(n.nome, nome.c_str(), 12); n.nome[12] = 0; }
+  if (ruoloN >= 0) n.ruolo = ruoloN;
+}
+// giudizio del segnale LoRa (SF10: si riceve fino a circa -130 dBm)
+const char *giudizio(int rssi) { return rssi >= -90 ? "OTTIMO" : rssi >= -105 ? "BUONO" : rssi >= -115 ? "MEDIO" : rssi >= -125 ? "SCARSO" : "PESSIMO"; }
 void carica() { saltiRete = impNum("salti"); }
 bool appCollegata() { return bleConnesso || usbVisto; }
+void schermoRete() {
+  oled.clearDisplay(); oled.setTextColor(SSD1306_WHITE); oled.setFont(nullptr); oled.setTextSize(1);
+  uint32_t ora = millis();
+  // dal più forte al più debole; quelli non sentiti da più di 10 minuti escono
+  int ord[MAX_NODI], n = 0;
+  for (int i = 0; i < nNodi; i++) if (ora - nodi[i].visto < 600000UL) ord[n++] = i;
+  for (int a = 1; a < n; a++) for (int b = a; b > 0 && nodi[ord[b]].rssi > nodi[ord[b - 1]].rssi; b--) { int t = ord[b]; ord[b] = ord[b - 1]; ord[b - 1] = t; }
+  oled.setCursor(0, 0); oled.print("RETE " + String(n) + (n == 1 ? " dispositivo" : " dispositivi"));
+  piccolo("2/2", 0, 6, true);
+  oled.drawLine(0, 9, 127, 9, SSD1306_WHITE);
+  if (!n) { centra("nessuno sentito", 26, 1); centra("ancora", 36, 1); }
+  // 6 righe per volta; se sono di più, a gruppi ogni 4 secondi
+  int pagine = (n + 5) / 6, pg = pagine > 1 ? (ora / 4000) % pagine : 0;
+  for (int k = 0; k < 6 && pg * 6 + k < n; k++) {
+    Nodo &d = nodi[ord[pg * 6 + k]]; int y = 11 + k * 8;
+    String nm = d.nome[0] ? String(d.nome) : idTesto(d.id); nm = nm.substring(0, 6);
+    oled.setCursor(0, y); oled.print(nm);
+    String db = String(d.rssi) + (d.rip ? "*" : ""); oled.setCursor(76 - db.length() * 6, y); oled.print(db);
+    bool perso = ora - d.visto > 150000UL;
+    oled.setCursor(82, y); oled.print(perso ? "PERSO" : giudizio(d.rssi));
+  }
+  piccolo(pagine > 1 ? "dBm  * = via ripetitore  " + String(pg + 1) + "/" + String(pagine) : String("dBm   * = via ripetitore"), 0, 63);
+  oled.display();
+}
 void schermo() {
   if (!haOled) return;
+  if (pagina == 1) { schermoRete(); return; }
   oled.clearDisplay(); oled.setTextColor(SSD1306_WHITE); oled.setFont(nullptr); oled.setTextSize(1);
   oled.setCursor(0, 0); oled.print(statoLoRa ? "LORA ERR " + String(statoLoRa) : String(frequenza, 3));
   battAltoDestra();
@@ -1035,6 +1080,7 @@ void schermo() {
   centra(String(saltiRete) + (saltiRete == 1 ? " salto  " : " salti  ") + (bleConnesso ? "APP BT" : usbVisto ? "APP USB" : "APP --"), 46, 1);
   oled.setTextSize(1); oled.setCursor(0, 56); oled.print("RX " + String(nPacchetti));
   centra(voltTesto(), 56, 1);
+  piccolo("1/2", 0, 50, true);
   versioneAngolo();
   oled.display();
 }
@@ -1043,10 +1089,18 @@ void pacchetto() {
   size_t len; float rs, sn; bool copia;
   if (!leggiPacchetto(p, sizeof(p) - 1, len, rs, sn, false, copia)) return;
   if (!len) { nScartati++; return; }
+  if (len >= 9 && p[0] == 'A' && p[1] == 'C' && (p[2] == T_ANN || p[2] == T_MSG)) {
+    uint16_t da = (p[3] << 8) | p[4]; bool ripetuto = p[6] < CHAT_TTL;
+    if (p[2] == T_ANN) nodoVisto(da, rs, sn, ripetuto, pulito(String((const char *)p + 9).substring(0, len - 9)), p[7] >> 4);
+    else nodoVisto(da, rs, sn, ripetuto);
+  }
   if (chatRicevi(p, len, rs)) { nPacchetti++; return; }
   if (len < 5 || p[0] != 'A' || p[1] != 'C') { nScartati++; return; }
   nPacchetti++;
   uint16_t id = (p[3] << 8) | p[4];
+  if (p[2] == T_STATO) nodoVisto(id, rs, sn, copia, "", R_BANDIERA);
+  else if (p[2] == T_PAT) nodoVisto(id, rs, sn, copia, "", R_PATTUGLIA);
+  else nodoVisto(id, rs, sn, copia);
   if (p[2] == T_RISP) { p[len] = 0; String t = pulito(String((char *)p + 5)); esci("{\"risposta\":\"" + idTesto(id) + "\",\"testo\":\"" + t + "\",\"rssiLora\":" + String((int)rs) + "}"); return; }
   if (p[2] == T_PAT && len >= 18) {
     int32_t la, lo; memcpy(&la, p + 7, 4); memcpy(&lo, p + 11, 4);
@@ -1086,7 +1140,9 @@ void setup() {
   if (accendiLoRa()) radio.startReceive();
 }
 void loop() {
-  static uint32_t disp = 0; if (millis() - disp > 1000) { disp = millis(); schermo(); }
+  static uint32_t disp = 0;
+  if (pulsante() == 1) { pagina = (pagina + 1) % 2; disp = 0; }   // tasto centrale: HQ <-> RETE
+  if (millis() - disp > 1000) { disp = millis(); schermo(); }
   while (Serial1.available()) gps.encode(Serial1.read());
   vigilaRadio(); chatLoop(); chatRiprova();
   pacchetto();
