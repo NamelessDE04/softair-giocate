@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.0.0"
+#define VERSIONE "2.0.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -101,7 +101,14 @@ String idTesto(uint16_t id) { char b[6]; snprintf(b, sizeof(b), "%04X", id); ret
 const char *nomeFaz(uint8_t f) { return f == 1 ? "blu" : f == 2 ? "rossa" : "nessuna"; }
 String jsonFaz(uint8_t f) { return f == 1 ? "\"blu\"" : f == 2 ? "\"rossa\"" : "null"; }
 String pulito(String t) { t.replace("\\", "/"); t.replace("\"", "'"); t.replace("\t", " "); t.replace("\r", " "); t.replace("\n", " "); return t; }
-String nomeBle() { return "WB-" + idTesto(mioId); }
+// nome Bluetooth: WB- + il nome dato da Workbench (solo lettere, numeri e trattini), se no WB- + codice della scheda
+String impStr(const char *k);
+String nomeBle() {
+  String n = impStr("nome"), o = "";
+  for (int i = 0; i < (int)n.length() && o.length() < 16; i++) { char c = n[i]; if (isAlphaNumeric(c)) o += c; else if ((c == ' ' || c == '-' || c == '_') && o.length() && !o.endsWith("-")) o += '-'; }
+  while (o.endsWith("-")) o.remove(o.length() - 1);
+  return "WB-" + (o.length() ? o : idTesto(mioId));
+}
 
 // ---------------------------------------------------------------- uscita: USB e (se collegato) Bluetooth
 #define NUS_SERV "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
@@ -140,6 +147,11 @@ Uscita Out;
 void esci(const String &s) { Out.println(s); }
 void registro(const String &s) { esci("{\"log\":\"" + pulito(s) + "\"}"); }
 
+// nome cambiato: il Bluetooth si presenta subito col nome nuovo
+void rinominaBle() {
+  NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+  adv->stop(); adv->setName(nomeBle().c_str()); adv->start();
+}
 void avviaBle() {
   NimBLEDevice::init(nomeBle().c_str());
   NimBLEServer *srv = NimBLEDevice::createServer();
@@ -158,7 +170,7 @@ void avviaBle() {
 // ---------------------------------------------------------------- IMPOSTAZIONI (le legge e le scrive Workbench)
 enum { I_INT, I_BOOL, I_STR, I_FLOAT, I_SCELTA };
 #define BIT_R(r) (1 << (r))
-#define IMP_TUTTI (BIT_R(R_BANDIERA) | BIT_R(R_HQ) | BIT_R(R_PATTUGLIA) | BIT_R(R_RIPETITORE) | BIT_R(R_PROG))
+#define IMP_TUTTI (BIT_R(R_NESSUNO) | BIT_R(R_BANDIERA) | BIT_R(R_HQ) | BIT_R(R_PATTUGLIA) | BIT_R(R_RIPETITORE) | BIT_R(R_PROG))
 #define IMP_RADIO (BIT_R(R_BANDIERA) | BIT_R(R_HQ) | BIT_R(R_PATTUGLIA) | BIT_R(R_RIPETITORE))
 struct Imp { const char *k; uint8_t ruoli, tipo; float mn, mx; const char *def, *nome, *scelte; };
 const Imp IMP[] = {
@@ -681,12 +693,14 @@ void comandoGenerale(String c) {
     String err;
     if (!impImposta(*m, v, err)) { esci("{\"wb\":\"errore\",\"k\":\"" + kk + "\",\"testo\":\"" + pulito(err) + "\"}"); return; }
     esci("{\"wb\":\"ok\",\"k\":\"" + kk + "\",\"v\":" + impJson(*m) + "}");
+    if (kk == "nome") rinominaBle();
     ricaricaRuolo();
     esci(infoJson());
     return;
   }
   if (k == "ripristina") {
     for (int i = 0; i < N_IMP; i++) pref.remove(IMP[i].k);
+    rinominaBle();
     esci("{\"wb\":\"ok\",\"k\":\"ripristina\"}");
     ricaricaRuolo();
     esci(infoJson());
@@ -719,13 +733,16 @@ void schermo() {
   oled.clearDisplay(); oled.setTextColor(SSD1306_WHITE);
   oled.setFont(nullptr); oled.setTextSize(1); oled.setCursor(0, 0); oled.print(nomeBle());
   battAltoDestra();
-  testoAdatto("NON", 13, 16); testoAdatto("CONFIGURATO", 30, 16);
-  oled.setFont(nullptr); oled.setCursor(0, 52); oled.print("BT: " + nomeBle());
+  testoAdatto("NON", 11, 14); testoAdatto("CONFIGURATO", 26, 14);
+  centra("tieni il tasto: ruolo", 44, 1);
+  piccolo("BT: " + nomeBle(), 0, 63);
   versioneAngolo();
   oled.display();
 }
 void setup() { spegniRadio(); spegniGps(); avviaBle(); schermo(); }
+void menu();
 void loop() {
+  if (pulsante() == 2) menu();
   static uint32_t t = 0; if (millis() - t > 2000) { t = millis(); schermo(); }
   delay(20);
 }
@@ -1612,10 +1629,18 @@ void loop() {
 }
 
 // ================================================================ scelta del ruolo col tasto (tenuto premuto all'accensione)
-void menuRuolo() {
-  uint32_t t0 = millis();
-  while (digitalRead(PULSANTE) == LOW && millis() - t0 < 1000) delay(10);
-  if (millis() - t0 < 1000) return;   // non era tenuto premuto
+// daAvvio: nei primi 2 secondi dopo l'accensione, se il tasto viene tenuto premuto per 1 s si apre il menu
+void menuRuolo(bool daAvvio) {
+  if (daAvvio) {
+    scrivi("AIRSOFT CONFLICT", String(RUOLO_T[ruolo]).substring(0, 10), "v" VERSIONE, "Tieni premuto il tasto", "per cambiare ruolo");
+    uint32_t inizio = millis(), giu = 0; bool ok = false;
+    while (millis() - inizio < 2000 || giu) {
+      if (digitalRead(PULSANTE) == LOW) { if (!giu) giu = millis(); if (millis() - giu >= 1000) { ok = true; break; } }
+      else giu = 0;
+      delay(10);
+    }
+    if (!ok) return;
+  }
   int sel = ruolo ? ruolo : 1;        // 1..5 = ruoli, 6 = annulla
   auto disegna = [&]() {
     if (!haOled) return;
@@ -1647,6 +1672,8 @@ void menuRuolo() {
     delay(10);
   }
 }
+
+void Nessuno::menu() { menuRuolo(false); schermo(); }
 
 // ================================================================ smistamento per ruolo
 void ricaricaRuolo() {
@@ -1681,7 +1708,7 @@ void setup() {
   pinMode(PULSANTE, INPUT);
   pref.begin("wb", false);
   ruolo = pref.getUChar("ruolo", R_NESSUNO); if (ruolo >= N_RUOLI) ruolo = R_NESSUNO;
-  menuRuolo();
+  menuRuolo(true);
   saltiRete = impNum("salti");
   scrivi("AIRSOFT CONFLICT", String(RUOLO_T[ruolo]).substring(0, 10), "id " + idTesto(mioId), "v" VERSIONE, "Avvio...");
   preparaSpegnimento();
