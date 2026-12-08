@@ -4,7 +4,7 @@
    Registro dei dispositivi e log stanno nel database (wbDispositivi, wbLog): uguali su PC e telefono. */
 (function () {
   'use strict';
-  var VERSIONE = '1.0';
+  var VERSIONE = '1.0.1';
   var NUS = { s: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', rx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', tx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e' };
   var RUOLI = { nessuno: 'Non configurato', bandiera: 'Bandiera', hq: 'HQ', pattuglia: 'Pattuglia', ripetitore: 'Ripetitore', prog: 'Programmatore beacon' };
   var W = {
@@ -53,7 +53,9 @@
       b.onclick = function () { vai(v[0]); };
       n.appendChild(b);
     });
-    var p = el('div', 'piede'); p.textContent = W.conn ? '● ' + W.conn.via + ' · ' + (W.conn.nome || '') : '○ nessun dispositivo'; n.appendChild(p);
+    var p = el('div', 'piede'); p.appendChild(el('div', null, W.conn ? '● ' + W.conn.via + ' · ' + ((W.info && W.info.nome) || W.conn.nome || '') : '○ nessun dispositivo'));
+    if (W.conn) { var d = bottone('Disconnetti', 'rosso', scollega); d.style.cssText = 'margin-top:8px;width:100%;padding:6px'; p.appendChild(d); }
+    n.appendChild(p);
   }
   function vai(p) { W.pagina = p; disegna(); try { history.replaceState(null, '', '#' + p); } catch (e) {} }
   var PAGINE = {};
@@ -201,7 +203,7 @@
   function pannello(c, t, cls) { var p = el('div', 'pan' + (cls ? ' ' + cls : '')); if (t) p.appendChild(el('h2', null, t)); c.appendChild(p); return p; }
   function pulsantiCollega(p) {
     var b = el('div', 'btns');
-    if (W.conn) { b.appendChild(bottone('Leggi', 'ambra', leggi)); b.appendChild(bottone('Scollega', '', scollega)); }
+    if (W.conn) { b.appendChild(bottone('Leggi', 'ambra', leggi)); b.appendChild(bottone('Disconnetti', 'rosso', scollega)); }
     else { b.appendChild(bottone('USB (cavo)', 'ambra', usb)); b.appendChild(bottone('Bluetooth', '', bt)); }
     p.appendChild(b);
   }
@@ -322,6 +324,7 @@
         aggiorna();
       });
     }));
+    rr.appendChild(bottone('Disconnetti', 'rosso', scollega));
     p.appendChild(rr);
     // impostazioni
     var q = pannello(g, 'Parametri', 'largo');
