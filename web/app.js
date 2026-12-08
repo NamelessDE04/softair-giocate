@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.17';
+  var VERSIONE = '1.18';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -169,6 +169,7 @@
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
     if (st.dev || (st.ruolo && st.ruolo !== 'truppa')) voci.push(['chat', 'Chat LoRa', function () { vai('chat'); }]);
     if (!TOOL && (st.dev || (st.ruolo && st.ruolo !== 'truppa'))) voci.push(['diretta', 'Diretta HQ', function () { vai('diretta'); }]);
+    if (!TOOL && P('workbench')) voci.push(['workbench', 'Workbench', function () { location.href = 'workbench/'; }]);
     if (st.dev || P('conflitti')) voci.push(['prova', 'Sala HQ', function () { vai('lab'); }]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
     }

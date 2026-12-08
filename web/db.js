@@ -36,10 +36,12 @@
       ['radio', 'Vedere la maglia radio della propria fazione'],
       ['ordini', 'Dare ordini alla propria fazione'],
       ['presenze', 'Vedere i compagni presenti in tutti i punti'],
-      ['prova', 'Usare la mappa di prova']]]
+      ['prova', 'Usare la mappa di prova']]],
+    ['Dispositivi', [
+      ['workbench', 'Usare Workbench: configurare bandiere, HQ, LoRa e ripetitori']]]
   ];
   var DEFAULT = {
-    organizzatore: { conflitti: true, allenamenti: true, radio: true, mappe: true, team: true, giocatori: true, bachecaPrima: true, cartinaPrima: true, parcheggioPrima: true, rosa: true, ordini: true, presenze: true, prova: true },
+    organizzatore: { workbench: true, conflitti: true, allenamenti: true, radio: true, mappe: true, team: true, giocatori: true, bachecaPrima: true, cartinaPrima: true, parcheggioPrima: true, rosa: true, ordini: true, presenze: true, prova: true },
     comandante: { radio: true, cartinaPrima: true, parcheggioPrima: true, rosa: true, ordini: true, presenze: true, prova: true },
     caposquadra: { radio: true, parcheggioPrima: true, rosa: true, presenze: true, prova: true },
     truppa: { radio: true, rosa: true, prova: true }

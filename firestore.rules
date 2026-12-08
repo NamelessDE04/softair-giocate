@@ -19,7 +19,7 @@ service cloud.firestore {
     // permessi predefiniti se il developer non ha ancora salvato la tabella
     function predefiniti() {
       return {
-        'organizzatore': { 'conflitti': true, 'allenamenti': true, 'mappe': true, 'team': true, 'giocatori': true, 'rosa': true, 'ordini': true },
+        'organizzatore': { 'conflitti': true, 'allenamenti': true, 'mappe': true, 'team': true, 'giocatori': true, 'rosa': true, 'ordini': true, 'workbench': true },
         'comandante': { 'rosa': true, 'ordini': true },
         'caposquadra': { 'rosa': true },
         'truppa': { 'rosa': true }
@@ -157,6 +157,14 @@ service cloud.firestore {
     // Esercitazione bandiere (in un allenamento): lo stato lo scrive chi organizza (telefono collegato all'HQ);
     // gli eventi (mortaio, colpito, rinascita, fazione) ognuno i suoi, chi organizza anche per gli altri
     // diretta della Sala HQ: la scrive il PC collegato all'HQ, la segue chi ha l'app
+    // Workbench: registro dei dispositivi LoRa e log delle modifiche
+    match /wbDispositivi/{id} {
+      allow read, write: if perm('workbench');
+    }
+    match /wbLog/{id} {
+      allow read, create: if perm('workbench');
+      allow update, delete: if isDev();
+    }
     match /diretta/{d} {
       allow read: if signed();
       allow write: if perm('conflitti') || perm('allenamenti');

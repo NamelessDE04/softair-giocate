@@ -1,0 +1,15 @@
+{
+  "name": "Workbench · Airsoft Conflict",
+  "short_name": "Workbench",
+  "id": "/workbench/",
+  "start_url": "/workbench/",
+  "scope": "/workbench/",
+  "display": "standalone",
+  "background_color": "#0b0f0a",
+  "theme_color": "#0b0f0a",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/logo.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
