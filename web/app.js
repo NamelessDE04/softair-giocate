@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.15';
+  var VERSIONE = '1.16';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -103,6 +103,8 @@
     $('pieno').hidden = true; $('pieno').innerHTML = '';
     document.body.classList.remove('a-pieno');
     var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, diretta: pagDiretta, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
+    // nell'app web gli strumenti di test non ci sono più (passano a Workbench); restano solo nell'APK
+    if (!TOOL && { banco: 1, beaconProg: 1, provaTbeam: 1, taratura: 1, officina: 1, mortaioProva: 1 }[c.v]) r = null;
     (r || home)(c.p);
   }
   function aPieno() { document.body.classList.add('a-pieno'); var p = $('pieno'); p.hidden = false; p.innerHTML = ''; return p; }
@@ -167,7 +169,7 @@
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
     if (st.dev || (st.ruolo && st.ruolo !== 'truppa')) voci.push(['chat', 'Chat LoRa', function () { vai('chat'); }]);
     if (!TOOL && (st.dev || (st.ruolo && st.ruolo !== 'truppa'))) voci.push(['diretta', 'Diretta HQ', function () { vai('diretta'); }]);
-    if (st.dev || P('conflitti')) voci.push(['prova', 'Prova e test', function () { vai('lab'); }]);
+    if (st.dev || P('conflitti')) voci.push(['prova', 'Sala HQ', function () { vai('lab'); }]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
     }
     voci.forEach(function (v) {
@@ -186,7 +188,7 @@
 
   // ================= HOME
   // pagine di debug tolte dalla home: si aprono con l'indirizzo …/#banco o …/#prova
-  var apriNascosta = { '#banco': 'banco', '#iniettore': 'banco', '#beacon': 'beaconProg', '#prova': 'provaTbeam', '#provabandiera': 'provaTbeam' }[location.hash] || null;
+  var apriNascosta = !TOOL ? null : { '#banco': 'banco', '#iniettore': 'banco', '#beacon': 'beaconProg', '#prova': 'provaTbeam', '#provabandiera': 'provaTbeam' }[location.hash] || null;
   // link condiviso di un evento: …/#ev=c-ID (conflict) o #ev=a-ID (allenamento). Resta in sospeso anche durante l'accesso.
   var apriEvento = null, apriEs = null;
   (function () {
@@ -2916,7 +2918,7 @@
   // ================= PROVA E TEST (fuori da ogni evento): bandiere LoRa sulla cartina vera, mortaio simulato, strumenti
   function pagDiretta(arg) { pagLab(arg, true); }
   function pagLab(arg, diretta) {
-    testata(diretta ? 'Diretta HQ' : 'Prova e test');
+    testata(diretta ? 'Diretta HQ' : 'Sala HQ');
     var st = S.stato();
     if (!diretta && !st.dev && !P('conflitti')) { app.appendChild(el('p', 'hint', 'Non disponibile.')); return; }
     var campi = D.campi.filter(function (c) { return c.geo; }), b = BANCO;
@@ -2942,7 +2944,7 @@
       if (!x[4]) return;
       var t = el('button', 'tile'); t.type = 'button'; t.appendChild(el('span', 'tile-ic', x[0])); t.appendChild(el('b', null, x[1])); t.appendChild(el('small', null, x[2])); t.onclick = x[3]; tiles.appendChild(t);
     });
-    app.appendChild(tiles); if (diretta) tiles.hidden = true;
+    app.appendChild(tiles); if (diretta || !TOOL) tiles.hidden = true;
     // bandiere sulla cartina
     var k = el('div', 'carta lab-band'); app.appendChild(k);
     k.appendChild(el('h3', null, '⚑ Bandiere sulla cartina'));
