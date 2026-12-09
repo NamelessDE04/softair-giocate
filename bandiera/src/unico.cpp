@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.1.1"
+#define VERSIONE "2.1.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1019,11 +1019,11 @@ bool comando(const String &c) {
 namespace Hq {
 TinyGPSPlus gps;
 uint32_t nPacchetti = 0, nScartati = 0;
-struct UltimaRiga { uint16_t id; String s; }; UltimaRiga ultime[16]; int nUltime = 0;
+struct UltimaRiga { uint16_t id; String s; uint32_t t; }; UltimaRiga ultime[16]; int nUltime = 0;
 void ricorda(uint16_t id, const String &s) {
   int i = 0; for (; i < nUltime; i++) if (ultime[i].id == id) break;
   if (i == nUltime) { if (nUltime < 16) nUltime++; else i = 0; }
-  ultime[i].id = id; ultime[i].s = s;
+  ultime[i].id = id; ultime[i].s = s; ultime[i].t = millis();
 }
 // ---- dispositivi della rete sentiti dall'HQ: nome (dagli annunci), ruolo, segnale dell'ultimo pacchetto
 struct Nodo { uint16_t id; char nome[13]; uint8_t ruolo; int rssi; float snr; uint32_t visto; bool rip; };
@@ -1161,7 +1161,15 @@ void loop() {
 }
 bool comando(const String &c) {
   String low = c; low.toLowerCase();
-  if (low == "sync") { for (int i = 0; i < nUltime; i++) { esci(ultime[i].s); delay(bleConnesso ? 60 : 5); } return true; }
+  if (low == "sync") {
+    // ogni riga dice da quanti secondi è stata sentita ("eta"): l'app non la scambia per una notizia fresca
+    for (int i = 0; i < nUltime; i++) {
+      String r = ultime[i].s; int k = r.lastIndexOf('}');
+      if (k > 0) r = r.substring(0, k) + ",\"eta\":" + String((millis() - ultime[i].t) / 1000) + "}";
+      esci(r); delay(bleConnesso ? 60 : 5);
+    }
+    return true;
+  }
   if (low.startsWith("chat ")) { chatDaApp(c, 0, "HQ"); return true; }
   return false;
 }

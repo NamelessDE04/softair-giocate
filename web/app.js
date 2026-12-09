@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.20';
+  var VERSIONE = '1.21';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1517,7 +1517,7 @@
     if (!da && s.charAt(0) === '>' && /mortaio/i.test(s)) { BANCO.visto.colpo = 1; BANCO.storia.push({ t: Date.now(), testo: s.slice(1).trim() }); }   // bandiera collegata direttamente via USB
     if (s.charAt(0) === '{') {
       try {
-        var j = JSON.parse(s); j._t = Date.now();
+        var j = JSON.parse(s); j._t = Date.now() - (typeof j.eta === 'number' ? j.eta * 1000 : 0);   // eta: riga ripetuta dall'HQ (sync), sentita «eta» secondi fa
         if (j.vittoria !== undefined && j.partita) { BANCO.vittoria = j.vittoria; BANCO.storia.push({ t: Date.now(), testo: 'VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') }); toast('🏆 VITTORIA dei ' + (j.vittoria === 'blu' ? 'BLU' : 'ROSSI') + '!'); try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch (e) {} }
         else if (j.oggetto) {
           BANCO.oggetti = BANCO.oggetti || {}; BANCO.oggetti[j.oggetto] = { stato: j.stato, lora: j.lora, f: j.f, lat: j.lat, lon: j.lon, t: Date.now() };
