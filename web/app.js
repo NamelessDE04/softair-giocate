@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.24';
+  var VERSIONE = '1.25';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1170,6 +1170,20 @@
       var s = a.createBufferSource(), g2 = a.createGain(); s.buffer = buf; g2.gain.value = forte ? .9 : .4; s.connect(g2); g2.connect(a.destination); s.start(t + 1.25);
     } catch (e) {}
   }
+  // messaggio in arrivo: due note brevi e morbide, tipo notifica (non il fischio del mortaio)
+  function suonoMessaggio() {
+    try {
+      var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      var a = new A(), t = a.currentTime;
+      [[880, 0], [1320, .13]].forEach(function (n) {
+        var o = a.createOscillator(), g = a.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(n[0], t + n[1]);
+        g.gain.setValueAtTime(.0001, t + n[1]); g.gain.exponentialRampToValueAtTime(.25, t + n[1] + .015); g.gain.exponentialRampToValueAtTime(.0001, t + n[1] + .28);
+        o.connect(g); g.connect(a.destination); o.start(t + n[1]); o.stop(t + n[1] + .3);
+      });
+      setTimeout(function () { try { a.close(); } catch (e) {} }, 800);
+    } catch (e) {}
+  }
   // schermata rossa di chi è colpito
   function allarmeColpito(dist, prova) {
     var ov = el('div', 'mort-colpito'); document.body.appendChild(ov);
@@ -1576,7 +1590,7 @@
     CHAT.msg.push({ k: k, da: c.da, nome: c.nome, f: c.f, tipo: c.tipo, a: c.a, testo: c.testo, t: Date.now(), rssi: c.rssi, hop: c.hop, ev: chatEvento() });
     chatSalva();
     if (corrente().v !== 'chat') { toast('📡 ' + c.nome + ': ' + c.testo); try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) {} }
-    suonoImpatto(false);
+    suonoMessaggio();
   }
   function chatInviato(c) {
     var k = c.da + '-' + c.seq + '-' + c.tipo; if (CHAT.msg.some(function (m) { return m.k === k; })) return;
