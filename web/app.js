@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.19';
+  var VERSIONE = '1.20';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -2961,6 +2961,8 @@
       // pubblica online la situazione dell'HQ (se c'è internet), così altri la seguono da «Diretta HQ»
       bt.appendChild(bottone(LS.pubblica ? '🌐 In diretta online (ferma)' : '🌐 Pubblica in diretta', LS.pubblica ? 'accent' : '', function () { LS.pubblica = !LS.pubblica; salva(); sostituisci('lab', cid); }));
     }
+    var pubInfo = el('p', 'hint'); if (!diretta && !TOOL && LS.pubblica) k.appendChild(pubInfo);
+    var pubOk = 0, pubErr = '';
     var stato = el('div', 'banco-stato'); k.appendChild(stato);
     k.appendChild(el('p', 'hint', 'Collega l\'HQ col cavo USB al PC e premi «USB (cavo)», oppure dal telefono col Bluetooth. Va bene anche una bandiera col cavo, senza HQ. La bandiera compare dove dice il suo GPS; se in casa il GPS non prende, scegli «Mettila qui» e tocca la cartina.'));
     var mapBox = el('div', 'all-mappa lab-mappa'); app.appendChild(mapBox);
@@ -2977,7 +2979,8 @@
       var sx = el('div', 'sala-sx'), dx = el('div', 'sala-dx'); griglia.appendChild(sx); griglia.appendChild(dx);
       sx.appendChild(mapBox);
       var hS = el('div', 'sala-box'); hS.appendChild(el('h3', null, '🕑 Storico eventi')); var stL = el('div', 'sala-storico'); hS.appendChild(stL); dx.appendChild(hS);
-      var hC = el('div', 'sala-box'); hC.appendChild(el('h3', null, '📡 Chat')); var chL = el('div', 'sala-chat'); hC.appendChild(chL);
+      var hC = el('div', 'sala-box'); hC.appendChild(el('h3', null, '📡 Chat (ultime 12 ore)')); var chL = el('div', 'sala-chat'); hC.appendChild(chL);
+      if (!diretta) hC.appendChild(bottone('Svuota chat', 'piccolo', function () { if (!confirm('Cancellare tutti i messaggi della chat salvati su questo dispositivo?')) return; CHAT.msg = []; chatSalva(); firmaS = ''; aggiornaSala(); }));
       var chR = el('div', 'riga2'), chI = el('input'); chI.placeholder = 'Messaggio a tutti (globale)'; chI.maxLength = 120; chI.style.flex = '1';
       function mandaChat() { var t = chI.value.trim(); if (!t) return; if (!b.via) { toast('Collega l\'HQ'); return; } bancoInvia('chat g - ' + t); chI.value = ''; }
       chI.onkeydown = function (e) { if (e.key === 'Enter') mandaChat(); };
@@ -2985,9 +2988,9 @@
       var hK = el('div', 'sala-box'); hK.appendChild(el('h3', null, '⚙ Partita e dispositivi')); hK.appendChild(azioni); hK.appendChild(lista); dx.appendChild(hK);
       if (document.documentElement.requestFullscreen) k.appendChild(bottone('⛶ Schermo intero', 'piccolo', function () { document.documentElement.requestFullscreen().catch(function () {}); }));
       var firmaS = '';
-      var ora2 = function (t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); };
+      var ora2 = function (t) { var d = new Date(t), hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); return d.toDateString() === new Date().toDateString() ? hh : d.getDate() + '/' + (d.getMonth() + 1) + ' ' + hh.slice(0, 5); };
       var aggiornaSala = function () {
-        var f = b.storia.length + '|' + (b.storia.length && b.storia[b.storia.length - 1].t) + '|' + CHAT.msg.length + '|' + (CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato);
+        var f = b.storia.length + '|' + (b.storia.length && b.storia[b.storia.length - 1].t) + '|' + CHAT.msg.length + '|' + (CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato) + '|' + Math.floor(Date.now() / 600000);
         if (f === firmaS) return; firmaS = f;
         stL.innerHTML = '';
         b.storia.slice(-150).reverse().forEach(function (x) {
@@ -2996,13 +2999,14 @@
         });
         if (!b.storia.length) stL.appendChild(el('p', 'hint', 'Ancora niente: gli eventi compaiono qui man mano.'));
         chL.innerHTML = '';
-        CHAT.msg.slice(-60).reverse().forEach(function (m) {
+        var recenti = CHAT.msg.filter(function (m) { return Date.now() - (m.t || 0) < 12 * 3600e3; });
+        recenti.slice(-60).reverse().forEach(function (m) {
           var r = el('div', 'sala-ev' + (m.mio ? ' mio' : ''));
           r.appendChild(el('span', 'sala-t', ora2(m.t)));
           r.appendChild(el('b', 'fz-' + (m.f || 'n'), (m.nome || m.da || '?') + (m.tipo === 'fazione' ? ' [faz]' : m.tipo === 'diretto' ? ' [dir]' : '') + ': '));
           r.appendChild(el('span', null, m.testo)); chL.appendChild(r);
         });
-        if (!CHAT.msg.length) chL.appendChild(el('p', 'hint', 'Nessun messaggio.'));
+        if (!recenti.length) chL.appendChild(el('p', 'hint', 'Nessun messaggio nelle ultime 12 ore.'));
       };
       aggiornaSala(); salaTk = setInterval(aggiornaSala, 1000);
     }
@@ -3119,8 +3123,9 @@
       disegnaBasi();
       ids.forEach(function (id) {
         var j = b.band[id], p = posDi(id), r = el('div', 'carta lab-riga');
-        var col = j.owner === 'blu' ? 'BLU' : j.owner === 'rossa' ? 'ROSSI' : 'NEUTRA';
-        r.appendChild(el('b', null, '⚑ ' + id + ' · ' + col + (j.contesa ? ' · CONTESA' : j.conq ? ' · ' + (j.conq === 'blu' ? 'blu' : 'rossi') + ' ' + j.pct + '%' : '')));
+        var col = j.owner === 'blu' ? 'BLU' : j.owner === 'rossa' ? 'ROSSI' : 'NEUTRA', etaB = Math.round((now - (j._t || now)) / 1000);
+        if (etaB > 150) r.style.opacity = '.5';
+        r.appendChild(el('b', null, '⚑ ' + (CHAT.lora[id] && CHAT.lora[id].nome ? CHAT.lora[id].nome + ' (' + id + ')' : id) + (etaB > 150 ? ' · NON SI SENTE da ' + (etaB > 5400 ? Math.round(etaB / 3600) + ' h' : Math.round(etaB / 60) + ' min') + ' · dati vecchi' : '') + ' · ' + col + (j.contesa ? ' · CONTESA' : j.conq ? ' · ' + (j.conq === 'blu' ? 'blu' : 'rossi') + ' ' + j.pct + '%' : '')));
         r.appendChild(el('small', null, 'B' + (j.blu || 0) + ' R' + (j.rossi || 0) + ' · tag sentiti ' + (j.tag || []).length + ' · soglia ' + j.soglia + ' · conquista ' + j.tempo + ' s · batteria ' + (j.batt === 255 ? 'USB' : j.batt + '%') + ' · ' + Math.round((now - j._t) / 1000) + ' s fa'));
         r.appendChild(el('small', null, p ? (p.gps ? 'GPS: ' : 'Messa a mano: ') + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + (p.gps ? '' : ' (il GPS non ha il fix)') : 'Posizione sconosciuta: GPS senza fix'));
         var r2 = el('div', 'riga2');
@@ -3174,13 +3179,20 @@
     disegnaLista();
     var pubTk = null;
     if (!diretta && LS.pubblica && !TOOL) {
+      var pubStato = function () {
+        var eta = pubOk ? Math.round((Date.now() - pubOk) / 1000) : null;
+        pubInfo.textContent = !b.via ? '🌐 Diretta in pausa: collega l\'HQ (USB o Bluetooth)' : pubErr ? '⚠ Diretta NON arriva al server: ' + pubErr : eta == null ? '🌐 Diretta: invio in corso…' :
+          eta > 30 ? '⚠ Diretta ferma da ' + eta + ' s: il server non conferma (manca internet?)' : '🌐 Diretta arrivata al server alle ' + new Date(pubOk).toLocaleTimeString('it-IT');
+        pubInfo.style.color = pubErr || (eta != null && eta > 30) ? 'var(--rosso, #e0533f)' : '';
+      };
+      setInterval(pubStato, 2000); pubStato();
       pubTk = setInterval(function () {
         if (!b.via) return;
         var pulisci = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); delete x.tag; r[k2] = x; }); return r; };
         S.scriviDiretta({ t: Date.now(), campo: cid, band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
           storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
           hq: b.hq ? { lat: b.hq.lat || null, lon: b.hq.lon || null, batt: b.hq.batt } : null,
-          lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).catch(function () {});
+          lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).then(function () { pubOk = Date.now(); pubErr = ''; }, function (e) { pubErr = (e && (e.code || e.message)) || 'errore'; });
       }, 5000);
     }
     if (diretta) {

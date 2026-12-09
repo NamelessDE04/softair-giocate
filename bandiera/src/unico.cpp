@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.1.0"
+#define VERSIONE "2.1.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -963,19 +963,20 @@ void loop() {
   vigilaRadio(); chatLoop(); relLoop();
   ascoltaRadio();
   // tasto: corto = manda subito lo stato · tenuto 1,5 s = area neutra · tenuto 5 s = muto / suona
-  static uint32_t giuDa = 0; static bool fatto5 = false;
-  if (digitalRead(PULSANTE) == LOW) {
-    if (!giuDa) { giuDa = millis(); fatto5 = false; }
-    if (!fatto5 && millis() - giuDa >= 5000) {
-      fatto5 = true; muto = !muto; pref.putBool("muto", muto);
+  // tasto (si decide quando lo lasci): corto = stato all'HQ · 1,5-5 s = area neutra · 5-10 s = muto/suono · oltre 10 s = cambio ruolo
+  static uint32_t giuDa = 0;
+  if (digitalRead(PULSANTE) == LOW) { if (!giuDa) giuDa = millis(); }
+  else if (giuDa) {
+    uint32_t d = millis() - giuDa; giuDa = 0;
+    if (d >= 10000) {}
+    else if (d >= 5000) {
+      muto = !muto; pref.putBool("muto", muto);
       scrittaGrande("BANDIERA", muto ? "MUTA" : "SUONA", false);
       if (!muto) { digitalWrite(PIN_BUZZER, buzBasso ? LOW : HIGH); delay(150); digitalWrite(PIN_BUZZER, buzBasso ? HIGH : LOW); }
       delay(1200);
     }
-  } else if (giuDa) {
-    uint32_t d = millis() - giuDa; giuDa = 0;
-    if (!fatto5 && d >= 1500) { owner = 0; prog = 0; progF = 0; ultimoInvio = 0; scrittaGrande("AREA", "NEUTRA", false); delay(1000); }
-    else if (!fatto5 && d > 40) ultimoInvio = 0;
+    else if (d >= 1500) { owner = 0; prog = 0; progF = 0; ultimoInvio = 0; scrittaGrande("AREA", "NEUTRA", false); delay(1000); }
+    else if (d > 40) ultimoInvio = 0;
   }
   static bool eraFissa = false;
   if (posFissa() && !eraFissa) { gpsBipFino = millis() + 480; urgente = true; }
@@ -1160,7 +1161,7 @@ void loop() {
 }
 bool comando(const String &c) {
   String low = c; low.toLowerCase();
-  if (low == "sync") { for (int i = 0; i < nUltime; i++) esci(ultime[i].s); return true; }
+  if (low == "sync") { for (int i = 0; i < nUltime; i++) { esci(ultime[i].s); delay(bleConnesso ? 60 : 5); } return true; }
   if (low.startsWith("chat ")) { chatDaApp(c, 0, "HQ"); return true; }
   return false;
 }
@@ -1782,9 +1783,25 @@ void setup() {
   }
   esci("{\"avvio\":\"" + String(RUOLO_K[ruolo]) + "\",\"id\":\"" + idTesto(mioId) + "\",\"versione\":\"" VERSIONE "\",\"wb\":\"avvio\"}");
 }
+// tasto centrale tenuto: dopo 1,5 s dice cosa succede se lo lasci; a 10 s apre il menu del ruolo (in tutti i ruoli)
+void tastoTenuto() {
+  static uint32_t giuDa = 0, disegnato = 0;
+  if (digitalRead(PULSANTE) != LOW) { giuDa = 0; return; }
+  if (!giuDa) { giuDa = millis(); return; }
+  uint32_t d = millis() - giuDa;
+  if (d >= 10000) { giuDa = 0; menuRuolo(false); return; }
+  if (d < 1500 || millis() - disegnato < 200) return;
+  disegnato = millis();
+  if (haOled) oled.ssd1306_command(0xAF);
+  String n = String((10000 - d) / 1000 + 1) + " s";
+  if (ruolo == R_BANDIERA && d < 5000) scrivi("TASTO TENUTO", "NEUTRA", "lascia ora = area", "neutra", "tieni = altro");
+  else if (ruolo == R_BANDIERA) scrivi("TASTO TENUTO", Ban::muto ? "SUONO" : "MUTO", Ban::muto ? "lascia ora = suona" : "lascia ora = muta", "tieni ancora " + n, "= cambio ruolo");
+  else if (d >= 4000) scrivi("TASTO TENUTO", "RUOLO", "tieni ancora " + n, "per cambiare ruolo", "lascia = annulla");
+}
 void loop() {
   controllaSpegnimento();
   leggiComandi();
+  tastoTenuto();
   switch (ruolo) {
     case R_BANDIERA: Ban::loop(); break;
     case R_HQ: Hq::loop(); break;
