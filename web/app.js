@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.22';
+  var VERSIONE = '1.23';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -3199,7 +3199,7 @@
       stopDir = S.ascoltaDiretta(function (d) {
         if (!d) { dirInfo.textContent = 'Nessuna diretta: sul PC dell\'HQ premi «🌐 Pubblica in diretta».'; return; }
         DIR.band = d.band || {}; DIR.pat = d.pat || {}; DIR.basi = d.basi || {}; DIR.oggetti = d.oggetti || {}; DIR.storia = d.storia || [];
-        colpi = (d.colpi || []).slice(); DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
+        var scarto = Date.now() - d.t; colpi = (d.colpi || []).map(function (c) { return { lat: c.lat, lon: c.lon, t: c.t + scarto }; });   // orologio di chi guarda ≠ orologio del PC dell'HQ: conta l'età, non l'ora DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
         Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
         Object.keys(DIR.basi).forEach(function (k2) { DIR.basi[k2].ogg = DIR.basi[k2].ogg || []; });
         dirInfo.textContent = '📡 Diretta dal PC dell\'HQ · aggiornata ' + new Date(d.t).toLocaleTimeString('it-IT') + (Date.now() - d.t > 30000 ? ' (VECCHIA: il PC non pubblica più)' : '') + (d.vittoria ? ' · VITTORIA ' + (d.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '');
