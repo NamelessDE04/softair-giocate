@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.21';
+  var VERSIONE = '1.22';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -3027,7 +3027,7 @@
           if (d <= ES_R.vicino && b.via) bancoInvia('cmd ' + id + ' colpo ' + d + ' ' + ES_R.letale + ' ' + ES_R.vicino);
           detto.push(id + ': ' + d + ' m' + (d <= ES_R.letale ? ' COLPITA' : d <= ES_R.vicino ? ' vicino' : ''));
         });
-        toast(detto.length ? detto.join(' · ') : 'Nessuna bandiera con posizione');
+        toast((detto.length ? detto.join(' · ') : 'Nessuna bandiera con posizione') + ' · sparisce dalla mappa tra 2 minuti');
         if (v) v.ridisegna();
       });
     }));
@@ -3190,7 +3190,7 @@
         if (!b.via) return;
         var pulisci = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); delete x.tag; r[k2] = x; }); return r; };
         S.scriviDiretta({ t: Date.now(), campo: cid, band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
-          storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
+          colpi: colpi.filter(function (c) { return Date.now() - c.t < 120000; }), storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
           hq: b.hq ? { lat: b.hq.lat || null, lon: b.hq.lon || null, batt: b.hq.batt } : null,
           lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).then(function () { pubOk = Date.now(); pubErr = ''; }, function (e) { pubErr = (e && (e.code || e.message)) || 'errore'; });
       }, 5000);
@@ -3199,7 +3199,7 @@
       stopDir = S.ascoltaDiretta(function (d) {
         if (!d) { dirInfo.textContent = 'Nessuna diretta: sul PC dell\'HQ premi «🌐 Pubblica in diretta».'; return; }
         DIR.band = d.band || {}; DIR.pat = d.pat || {}; DIR.basi = d.basi || {}; DIR.oggetti = d.oggetti || {}; DIR.storia = d.storia || [];
-        DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
+        colpi = (d.colpi || []).slice(); DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
         Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
         Object.keys(DIR.basi).forEach(function (k2) { DIR.basi[k2].ogg = DIR.basi[k2].ogg || []; });
         dirInfo.textContent = '📡 Diretta dal PC dell\'HQ · aggiornata ' + new Date(d.t).toLocaleTimeString('it-IT') + (Date.now() - d.t > 30000 ? ' (VECCHIA: il PC non pubblica più)' : '') + (d.vittoria ? ' · VITTORIA ' + (d.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '');

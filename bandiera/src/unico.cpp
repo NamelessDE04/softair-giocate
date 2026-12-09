@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.1.2"
+#define VERSIONE "2.2.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -785,6 +785,18 @@ bool muto = false, buzBasso = BUZZER_BASSO;
 uint8_t owner = 0, progF = 0; float prog = 0; bool contesa = false;
 uint8_t blu = 0, rossi = 0;
 uint32_t bipLungoFino = 0, testFino = 0, gpsBipFino = 0;
+// mortaio (dalla Sala HQ): 1 = colpita (12 s di allarme), 2 = colpi vicini (5 s), 3 = lontano (niente)
+uint8_t colpoTipo = 0; int colpoDist = 0; uint32_t colpoDa = 0;
+#define COLPITA_MS 12000
+#define VICINO_MS 5000
+bool allarme() { return colpoDa && ((colpoTipo == 1 && millis() - colpoDa < COLPITA_MS) || (colpoTipo == 2 && millis() - colpoDa < VICINO_MS)); }
+void colpo(const String &v) {
+  int a = v.indexOf(' '), b2 = a < 0 ? -1 : v.indexOf(' ', a + 1);
+  int d = v.length() ? v.toInt() : 0, let = a > 0 ? v.substring(a + 1).toInt() : 15, vic = b2 > 0 ? v.substring(b2 + 1).toInt() : 40;
+  if (let <= 0) let = 15; if (vic < let) vic = 40;
+  colpoDist = max(0, d); colpoTipo = d <= let ? 1 : d <= vic ? 2 : 3; colpoDa = millis(); urgente = true;
+  Serial.printf("MORTAIO: %s a %d m\n", colpoTipo == 1 ? "COLPITA" : colpoTipo == 2 ? "vicino" : "lontano", colpoDist);
+}
 
 void carica() {
   soglia = impNum("soglia"); tempoConq = impNum("tempo"); validoMs = (uint32_t)impNum("uscita") * 1000UL; luce = impNum("luce");
@@ -840,6 +852,14 @@ uint32_t coloreDi(uint8_t f, int lum) {
 void disegnaLuce() {
   uint32_t ora = millis();
   led.setBrightness(constrain(luce, 5, 255));
+  if (allarme()) {
+    bool on = colpoTipo == 1 ? (ora / 90) % 2 : (ora / 250) % 2;
+    uint32_t c = colpoTipo == 1 ? ((ora / 180) % 2 ? led.Color(255, 255, 255) : led.Color(255, 90, 0)) : led.Color(255, 90, 0);
+    for (int i = 0; i < NUM_LED; i++) led.setPixelColor(i, on ? c : 0);
+    led.show();
+    digitalWrite(PIN_LED_ROSSO, on); digitalWrite(PIN_LED_BLU, !on);
+    return;
+  }
   if (ora < testFino) {
     uint32_t c[] = { led.Color(0, 64, 255), led.Color(255, 0, 0), led.Color(0, 255, 0), led.Color(255, 255, 255) };
     for (int i = 0; i < NUM_LED; i++) led.setPixelColor(i, c[(ora / 500) % 4]);
@@ -863,7 +883,8 @@ void disegnaLuce() {
 }
 void suona() {
   uint32_t ora = millis(); bool on = false;
-  if (ora < bipLungoFino || ora < testFino) on = (ora < bipLungoFino) || ((ora / 250) % 2);
+  if (allarme()) { uint32_t d = ora - colpoDa; on = colpoTipo == 1 ? (d < 1500 || (ora % 400) < 250) : (ora % 500) < 120; }
+  else if (ora < bipLungoFino || ora < testFino) on = (ora < bipLungoFino) || ((ora / 250) % 2);
   else if (ora < gpsBipFino) on = ((gpsBipFino - ora) / 120) % 2;
   else if (contesa) on = (ora % 300) < 80;
   else if (progF && prog > 0) { uint32_t per = 1000 - (uint32_t)(600 * min(1.0f, prog / tempoConq)); on = (ora % per) < 80; }
@@ -900,6 +921,14 @@ void schermo() {
   if (!haOled) return;
   uint32_t ora = millis();
   oled.clearDisplay(); oled.setTextWrap(false); oled.setTextColor(SSD1306_WHITE); oled.setFont(nullptr); oled.setTextSize(1);
+  if (allarme()) {
+    oled.invertDisplay(colpoTipo == 1 && (ora / 300) % 2);
+    centra("MORTAIO", 0, 1); battAltoDestra();
+    if (colpoTipo == 1) { testoAdatto("COLPITA", 12, 20); centra("chi e' qui: colpito,", 38, 1); centra("torna al rientro", 48, 1); }
+    else { testoAdatto("COLPI VICINI", 12, 18); centra(String(colpoDist) + " m - al riparo!", 40, 1); }
+    versioneAngolo(); oled.display(); return;
+  }
+  oled.invertDisplay(false);
   // in alto: nome e batteria
   String n = impStr("nome"); String tit = n.length() ? "BANDIERA " + n : "BANDIERA " + idTesto(mioId);
   if (tit.length() > 13) tit = n.length() ? n.substring(0, 13) : tit.substring(0, 13);
@@ -934,7 +963,18 @@ void schermo() {
 void ascoltaRadio() {
   uint8_t p[16 + CHAT_MAX]; size_t n; float rs, sn; bool copia;
   if (!leggiPacchetto(p, sizeof(p), n, rs, sn, true, copia) || !n) return;
-  chatRicevi(p, n, rs);   // la chat la ripete e basta (il resto lo ripete la rete a maglia)
+  if (chatRicevi(p, n, rs)) return;   // la chat la ripete e basta (il resto lo ripete la rete a maglia)
+  // colpo di mortaio dalla Sala HQ (per me o per tutte); le copie ripetute dalla rete non contano due volte
+  if (n > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_CMD) {
+    uint16_t a = (p[3] << 8) | p[4];
+    if (a != 0xFFFF && a != mioId) return;
+    static uint32_t ultimoH = 0, ultimoT = 0; uint32_t h = relHash(p, n);
+    if (h == ultimoH && millis() - ultimoT < 30000) return;
+    ultimoH = h; ultimoT = millis();
+    char t[110]; int m = min((int)n - 5, 105); memcpy(t, p + 5, m); t[m] = 0;
+    String c = t; c.trim(); String cl = c; cl.toLowerCase();
+    if (cl.startsWith("colpo")) colpo(c.substring(5));
+  }
 }
 void setup() {
   carica();
@@ -1000,6 +1040,7 @@ bool comando(const String &c) {
   String low = c; low.toLowerCase();
   if (low == "test") { testFino = millis() + 4000; registro("prova luce e cicalino per 4 s"); return true; }
   if (low == "invia") { ultimoInvio = 0; registro("invio subito"); return true; }
+  if (low.startsWith("colpo")) { colpo(c.substring(5)); registro("mortaio: colpo a " + String(colpoDist) + " m"); return true; }
   if (low == "neutra") { owner = 0; prog = 0; progF = 0; ultimoInvio = 0; registro("area neutra"); return true; }
   if (low == "stato") {
     String s = "{\"bandiera\":\"" + idTesto(mioId) + "\",\"blu\":" + String(blu) + ",\"rossi\":" + String(rossi) + ",\"owner\":" + jsonFaz(owner) + ",\"conq\":" + jsonFaz(progF) + ",\"pct\":" + String((int)(100 * prog / tempoConq)) +
@@ -1171,6 +1212,20 @@ bool comando(const String &c) {
     return true;
   }
   if (low.startsWith("chat ")) { chatDaApp(c, 0, "HQ"); return true; }
+  // "cmd <id|tutte> colpo <metri> [raggio colpita] [raggio vicino]": il colpo di mortaio simulato dalla Sala HQ.
+  // E' l'unico comando che passa via radio (le impostazioni si cambiano da vicino con Workbench)
+  if (low.startsWith("cmd ")) {
+    String resto = c.substring(4); resto.trim();
+    int sp = resto.indexOf(' '); String chi = sp < 0 ? resto : resto.substring(0, sp), cosa = sp < 0 ? "" : resto.substring(sp + 1); cosa.trim();
+    String cl = cosa; cl.toLowerCase();
+    if (!cl.startsWith("colpo")) { registro("via radio passa solo il colpo di mortaio: il resto si cambia con Workbench"); return true; }
+    uint16_t a = chi.equalsIgnoreCase("tutte") ? 0xFFFF : (uint16_t)strtoul(chi.c_str(), nullptr, 16);
+    uint8_t p[110]; p[0] = 'A'; p[1] = 'C'; p[2] = T_CMD; p[3] = a >> 8; p[4] = a & 0xFF;
+    int n = min((int)cosa.length(), 100); memcpy(p + 5, cosa.c_str(), n);
+    int st = trasmetti(p, 5 + n);
+    registro("mortaio a " + (a == 0xFFFF ? String("tutte") : idTesto(a)) + ": " + cosa + (st == RADIOLIB_ERR_NONE ? " (inviato)" : " (ERRORE LoRa)"));
+    return true;
+  }
   return false;
 }
 }
