@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.2.0"
+#define VERSIONE "2.2.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1240,6 +1240,7 @@ bool notte = false, schermoAcceso = true; uint32_t accesoFino = 0, avvisoFino = 
 String msgNome = "", msgTesto = "", msgTipo = ""; uint32_t msgDa = 0; bool msgNuovo = false; int nMsg = 0;
 #define STORIA 12
 String storia[STORIA]; int nStoria = 0;
+String statoJson();
 void ricordaMsg(const String &j) { if (nStoria < STORIA) storia[nStoria++] = j; else { for (int i = 1; i < STORIA; i++) storia[i - 1] = storia[i]; storia[STORIA - 1] = j; } }
 void carica() {
   faz = impNum("fazione"); ogniMs = (uint32_t)impNum("posogni") * 1000UL; schermoMs = (uint32_t)impNum("schermo") * 1000UL; notte = impNum("notte"); saltiRete = impNum("salti");
@@ -1332,6 +1333,9 @@ void loop() {
     }
   }
   vigilaRadio(); chatLoop(); chatRiprova(); relLoop();
+  static uint32_t statoApp = 0; static bool eraBle = false;
+  if ((bleConnesso && !eraBle) || ((bleConnesso || usbVisto) && millis() - statoApp > 10000)) { statoApp = millis(); esci(statoJson()); }
+  eraBle = bleConnesso;
   bool vedoMsg = msgNuovo && millis() - msgDa < 60000;
   // tasto: schermo spento -> lo accende; con un messaggio -> lo chiude; altrimenti giorno <-> notte. Tenuto premuto: manda la posizione
   int pr = pulsante();
@@ -1356,15 +1360,26 @@ void loop() {
   }
   delay(10);
 }
+// stato per l'app della chat (lo stesso formato del firmware 1.x): chi sono, fazione, batteria, GPS
+String statoJson() {
+  return "{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
+         ",\"sat\":" + String(gps.satellites.value()) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
+}
 bool comando(const String &c) {
   String low = c; low.toLowerCase();
   if (low.startsWith("chat ")) { chatDaApp(c, faz, firma()); return true; }
+  // "chi <blu|rossa|nessuna> <callsign>": il telefono collegato dice chi lo usa (fazione e callsign del capo)
+  if (low.startsWith("chi ")) {
+    String r = c.substring(4); r.trim(); int sp = r.indexOf(' ');
+    String f = (sp < 0 ? r : r.substring(0, sp)); f.toLowerCase(); String nome = sp < 0 ? "" : r.substring(sp + 1); nome.trim(); nome.toUpperCase();
+    int fz = f.startsWith("b") || f == "1" ? 1 : f.startsWith("r") || f == "2" ? 2 : 0;
+    pref.putInt("fazione", fz); if (nome.length()) pref.putString("capo", nome.substring(0, 16));
+    carica(); esci(statoJson()); return true;
+  }
+  if (low.startsWith("squadra ")) return true;   // il firmware unico non conta gli operatori della squadra
   if (low == "storia") { for (int i = 0; i < nStoria; i++) esci(storia[i]); return true; }
   if (low == "invia") { ultimo = millis(); inviaPos(); registro("posizione inviata"); return true; }
-  if (low == "stato") {
-    esci("{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") + ",\"sat\":" + String(gps.satellites.value()) + ",\"lora\":" + String(statoLoRa) + "}");
-    return true;
-  }
+  if (low == "stato") { esci(statoJson()); return true; }
   return false;
 }
 }

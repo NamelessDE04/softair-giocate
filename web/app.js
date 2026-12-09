@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.23';
+  var VERSIONE = '1.24';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1530,6 +1530,7 @@
         else if (j.base) baseArriva(j);
         else if (j.bandiera && j.gpsFisso && BANCO.band[j.bandiera] && !BANCO.band[j.bandiera].gpsFisso) { toast('📡 Bandiera ' + j.bandiera + ': GPS agganciato, è sulla cartina'); bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
         else if (j.bandiera) { bancoStoria(BANCO.band[j.bandiera], j); BANCO.band[j.bandiera] = j; bancoInoltra(j); }
+        else if (j.wb === 'info' || j.wb === 'avvio') { var ru = j.ruolo || j.avvio; BANCO.avvio = ru === 'pattuglia' ? 'LORA' : ru === 'hq' ? 'HQ' : ru === 'prog' ? 'INIETTORE' : ru === 'bandiera' ? 'BANDIERA' : BANCO.avvio; BANCO.versione = j.fw || j.versione; if (ru === 'pattuglia') bancoInvia('stato'); }   // firmware unico 2.x
         else if (j.pat) { BANCO.avvio = 'LORA'; chatIo(j); }   // prima degli altri: lo stato del LoRa ha anche il campo "vicini"
         else if (j.avvio) { BANCO.avvio = j.avvio === 'PATTUGLIA' ? 'LORA' : j.avvio; BANCO.versione = j.versione; }
         else if (j.iniettore) { BANCO.avvio = 'INIETTORE'; if (j.iniettore === 'ok' || j.iniettore === 'errore') BANCO.inj.fatti.unshift(j); else if (j.iniettore === 'info') BANCO.inj.info = j; }
