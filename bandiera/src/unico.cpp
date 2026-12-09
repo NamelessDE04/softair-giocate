@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.2.1"
+#define VERSIONE "2.2.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -952,6 +952,7 @@ void schermo() {
   bool fis = posFissa(), ok = fis || gps.location.isValid();
   String u;
   if (statoLoRa) u = "LORA ERR " + String(statoLoRa);
+  else if (!ok && gps.charsProcessed() < 10 && millis() > 8000) u = "GPS MUTO: niente dati";
   else if (!ok) u = "NO GPS  " + String(gps.satellites.value()) + " sat";
   else u = (fis ? "" : "~") + utmTesto(fis ? mLat : gps.location.lat(), fis ? mLon : gps.location.lng());
   centra(u, 49, 1);
@@ -1288,9 +1289,12 @@ void schermo() {
     char z[8], c[20]; snprintf(z, sizeof(z), "%d%c", u.zona, u.banda); snprintf(c, sizeof(c), "%06ld %07ld", (long)lround(u.E), (long)lround(u.N));
     piccolo(String("UTM ") + z, 0, 26);
     testoAdatto(c, 28, 14);
+  } else if (gps.charsProcessed() < 10 && millis() > 8000) {
+    testoAdatto("GPS MUTO", 20, 16); centra("nessun dato dal modulo", 36, 1);
   } else {
-    testoAdatto("NO GPS", 22, 18);
+    testoAdatto("NO GPS", 20, 16); centra("cerco: " + String(gps.satellites.value()) + " satelliti", 36, 1);
   }
+  if (!gpsOk()) { /* la riga dei satelliti sta già sopra */ }
   String inv = statoLoRa ? "LORA ERR " + String(statoLoRa) : !inviataAlle ? String("non ancora inviata") : "inviata " + String((ora - inviataAlle) / 1000) + " s fa" + (ultimoEsito ? " ERR" : "");
   centra(inv, 45, 1);
   piccolo("MSG " + String(nMsg) + "   GPS " + String(gps.satellites.value()) + " sat" + (notte ? "   NOTTE" : ""), 0, 63);
@@ -1363,7 +1367,7 @@ void loop() {
 // stato per l'app della chat (lo stesso formato del firmware 1.x): chi sono, fazione, batteria, GPS
 String statoJson() {
   return "{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
-         ",\"sat\":" + String(gps.satellites.value()) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
+         ",\"sat\":" + String(gps.satellites.value()) + ",\"gpsDati\":" + String(gps.charsProcessed()) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
 }
 bool comando(const String &c) {
   String low = c; low.toLowerCase();
