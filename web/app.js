@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.5';
+  var VERSIONE = '2.6';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -639,7 +639,7 @@
     function posizione() {
       var io = CHAT.io, now = Date.now();
       if (BANCO.via && io && io.fix && io.lat && now - (io._t || 0) < 60000) { fonte = 'LoRa'; return { lat: io.lat, lon: io.lon, acc: 5 }; }
-      if (telefono && now - telefono.t < 60000) { fonte = 'telefono'; return telefono; }
+      if (telefono && now - telefono.t < 60000 && telefono.acc <= 300) { fonte = 'telefono'; return telefono; }   // oltre 300 m di errore è una stima dalla rete (PC fisso): non vale
       fonte = ''; return null;
     }
     if (navigator.geolocation) watch = navigator.geolocation.watchPosition(function (p) { telefono = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; agg(); }, function () {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
@@ -670,7 +670,7 @@
       });
       dirColpi.filter(function (c) { return now - c.t < 120000; }).forEach(function (c) { out.push({ tipo: 'area', lat: c.lat, lon: c.lon, r: 15, colore: '#ff5a1f', sim: '✹', nome: 'colpo' }); });
       if (sel && sel.k === 'punto') out.push({ tipo: 'bersaglio', lat: sel.lat, lon: sel.lon, colore: '#f2a71b' });
-      if (sel && mia) { var q = selPos(); if (q) out.push({ tipo: 'linea', a: mia, lat: q.lat, lon: q.lon, colore: '#f2a71b' }); }
+      if (sel && mia) { var q = selPos(); if (q && C.rotta(mia, q).dist < 30000) out.push({ tipo: 'linea', a: mia, lat: q.lat, lon: q.lon, colore: '#f2a71b' }); }
       return out;
     }
     function selPos() { if (!sel) return null; if (sel.k === 'punto') return sel; var o = oggetti().filter(function (x) { return x.id === sel.id; })[0]; return o || null; }
@@ -704,10 +704,10 @@
     }
     function agg() {
       var p = posizione();
-      if (p) { mia = p; if (v) v.posizione(p.lat, p.lon, p.acc); }
+      if (p) { mia = p; if (v) v.posizione(p.lat, p.lon, p.acc); } else mia = null;
       coo.textContent = mia ? C.testo(mia.lat, mia.lon, fmt()) : 'In attesa della posizione…';
       fmtB.textContent = FMT.filter(function (f) { return f[0] === fmt(); })[0][1];
-      sotto.textContent = (fonte ? 'GPS ' + fonte : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '') + (dir ? ' · HQ ' + (Date.now() - dir.t - dirScarto > 30000 ? 'ferma' : 'in diretta') : '');
+      sotto.textContent = (fonte ? 'GPS ' + fonte : telefono && telefono.acc > 300 ? 'nessun GPS (questo dispositivo dà solo una posizione approssimativa)' : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '') + (dir ? ' · HQ ' + (Date.now() - dir.t - dirScarto > 30000 ? 'ferma' : 'in diretta') : '');
       var io = CHAT.io;
       lora.textContent = BANCO.via ? '📡 ' + (BANCO.avvio === 'HQ' ? 'HQ' : io && io.nome ? io.nome : 'LoRa') : '📡 —';
       lora.classList.toggle('on', !!BANCO.via);
