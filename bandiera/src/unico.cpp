@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.3.0"
+#define VERSIONE "2.3.1"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -523,7 +523,8 @@ bool chatRicevi(uint8_t *p, size_t n, float rssi) {
 void chatLoop() { if (chatRipN && millis() >= chatRipAlle) { trasmetti(chatRip, chatRipN); chatRipN = 0; nRipetuti++; } }
 uint8_t chatSeq = 0;
 uint8_t chatInvia(uint8_t tipo, uint8_t faz, uint16_t a, uint8_t seqConf, const String &nome, const String &testo, uint8_t *copia = nullptr, size_t *copiaN = nullptr) {
-  String corpo = nome + "\t" + testo; int n = min((int)corpo.length(), CHAT_MAX);
+  String t2 = testo; if (t2.length() > 60) { int k = 60; while (k > 0 && ((uint8_t)t2[k] & 0xC0) == 0x80) k--; t2 = t2.substring(0, k); }   // max 60 caratteri di testo
+  String corpo = nome.substring(0, 16) + "\t" + t2; int n = min((int)corpo.length(), CHAT_MAX);
   while (n > 0 && n < (int)corpo.length() && ((uint8_t)corpo[n] & 0xC0) == 0x80) n--;
   uint8_t p[12 + CHAT_MAX]; chatSeq++;
   p[0] = 'A'; p[1] = 'C'; p[2] = T_MSG; p[3] = mioId >> 8; p[4] = mioId & 0xFF; p[5] = chatSeq; p[6] = CHAT_TTL; p[7] = tipo; p[8] = faz;
@@ -724,9 +725,13 @@ void leggiComandi() {
     if (buf.length() < 220) buf += ch;
   }
   String bl; portENTER_CRITICAL(&muxBle); bl = daBle; daBle = ""; portEXIT_CRITICAL(&muxBle);
-  static String bb; bb += bl;
+  // il Bluetooth arriva a pezzi da 20 byte: un comando è finito solo con l'"a capo".
+  // Senza "a capo" (qualche app) vale dopo 1,5 s di silenzio, non prima: prima tagliava i messaggi lunghi della chat
+  static String bb; static uint32_t ultimoPezzo = 0;
+  if (bl.length()) { bb += bl; ultimoPezzo = millis(); }
   int nl; while ((nl = bb.indexOf('\n')) >= 0) { String r = bb.substring(0, nl); bb = bb.substring(nl + 1); comandoGenerale(r); }
-  if (bb.length() && bl.length() == 0) { String r = bb; bb = ""; comandoGenerale(r); }   // comando senza "a capo"
+  if (bb.length() && millis() - ultimoPezzo > 1500) { String r = bb; bb = ""; comandoGenerale(r); }
+  if (bb.length() > 400) bb = "";
 }
 
 // ================================================================ NESSUN RUOLO
