@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.2';
+  var VERSIONE = '2.3';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1834,13 +1834,15 @@
     var b = BANCO, canale = arg || 'g', box = el('div', 'chat'); app.appendChild(box);
     var testa = el('div', 'carta chat-testa'), schede = el('div', 'chat-schede'), lista = el('div', 'chat-lista'), scrivi = el('form', 'chat-scrivi');
     box.appendChild(testa); box.appendChild(schede); box.appendChild(lista); box.appendChild(scrivi);
-    var ta = el('textarea'); ta.rows = 2; ta.maxLength = 60; ta.placeholder = 'Messaggio (anche coordinate: 32T 0356 4983)'; var cont = el('small', 'hint');
+    var ta = el('textarea'); ta.rows = 2; ta.maxLength = 60; ta.enterKeyHint = 'send'; ta.placeholder = 'Messaggio (anche coordinate: 32T 0356 4983)'; var cont = el('small', 'hint');
     var invia = el('button', 'btn accent', 'Invia'); invia.type = 'submit';
     scrivi.appendChild(ta); var rr = el('div', 'chat-scrivi-r'); rr.appendChild(cont); rr.appendChild(invia); scrivi.appendChild(rr);
     function hq() { return b.via && b.avvio === 'HQ'; }
     function pronto() { return b.via && (hq() || CHAT.io); }
     function maxCar() { return 60; }   // 60 caratteri: ~0,9 s in aria a SF10, la rete non si intasa
-    ta.oninput = function () { var n = new TextEncoder().encode(ta.value).length; cont.textContent = n + ' / ' + maxCar(); cont.className = 'hint' + (n > maxCar() ? ' avviso' : ''); };
+    ta.onkeydown = function (e) { if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey && !e.isComposing) { e.preventDefault(); scrivi.requestSubmit ? scrivi.requestSubmit() : scrivi.onsubmit(e); } };
+    ta.addEventListener('beforeinput', function (e) { if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); scrivi.requestSubmit ? scrivi.requestSubmit() : scrivi.onsubmit(e); } });
+    ta.oninput = function () { if (/\n/.test(ta.value)) { ta.value = ta.value.replace(/\n/g, ''); scrivi.requestSubmit ? scrivi.requestSubmit() : scrivi.onsubmit({ preventDefault: function () {} }); return; } var n = new TextEncoder().encode(ta.value).length; cont.textContent = n + ' / ' + maxCar(); cont.className = 'hint' + (n > maxCar() ? ' avviso' : ''); };
     scrivi.onsubmit = function (e) {
       e.preventDefault(); var t = ta.value.replace(/\s+/g, ' ').trim(); if (!t) return;
       if (!pronto()) { toast('Collega prima il tuo LoRa'); return; }
@@ -3173,7 +3175,8 @@
       if (!diretta) hC.appendChild(bottone('Svuota chat', 'piccolo', function () { if (!confirm('Cancellare tutti i messaggi della chat salvati su questo dispositivo?')) return; CHAT.msg = []; chatSalva(); firmaS = ''; aggiornaSala(); }));
       var chR = el('div', 'riga2'), chI = el('input'); chI.placeholder = 'Messaggio a tutti (max 60 caratteri)'; chI.maxLength = 60; chI.style.flex = '1';
       function mandaChat() { var t = chI.value.trim(); if (!t) return; if (!b.via) { toast('Collega l\'HQ'); return; } bancoInvia('chat g - ' + t); chI.value = ''; }
-      chI.onkeydown = function (e) { if (e.key === 'Enter') mandaChat(); };
+      chI.onkeydown = function (e) { if ((e.key === 'Enter' || e.keyCode === 13) && !e.isComposing) { e.preventDefault(); mandaChat(); } };
+      chI.enterKeyHint = 'send';
       chR.appendChild(chI); chR.appendChild(bottone('Invia', 'piccolo', mandaChat)); hC.appendChild(chR); dx.appendChild(hC);
       var hK = el('div', 'sala-box'); hK.appendChild(el('h3', null, '⚙ Partita e dispositivi')); hK.appendChild(azioni); hK.appendChild(lista); dx.appendChild(hK);
       if (document.documentElement.requestFullscreen) k.appendChild(bottone('⛶ Schermo intero', 'piccolo', function () { document.documentElement.requestFullscreen().catch(function () {}); }));
