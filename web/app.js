@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.26';
+  var VERSIONE = '2.0';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -102,7 +102,7 @@
     app.innerHTML = ''; window.scrollTo(0, 0);
     $('pieno').hidden = true; $('pieno').innerHTML = '';
     document.body.classList.remove('a-pieno');
-    var r = { home: home, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, diretta: pagDiretta, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
+    var r = { home: home, eventi: homeEventi, conflitto: pagConflitto, team: pagTeam, teamModifica: pagTeamModifica, profilo: pagProfilo, organizza: pagOrganizza, allenamento: pagAllenamento, allenamentoModifica: pagAllenamentoModifica, radio: pagRadio, scenario: pagScenario, stampaQr: pagStampaQr, posa: pagPosa, giocatori: pagGiocatori, permessi: pagPermessi, mappa: pagMappa, conflittoModifica: pagConflittoModifica, prova: pagProva, dmz: pagDmz, dmzModifica: pagDmzModifica, dmzLive: pagDmzLive, mortaioProva: pagMortaioProva, banco: pagBanco, beaconProg: pagBeaconProg, provaTbeam: pagProvaTbeam, taratura: pagTaratura, diretta: pagDiretta, esercizio: pagEsercizio, lab: pagLab, chat: pagChat, officina: pagOfficina }[c.v];
     // nell'app web gli strumenti di test non ci sono più (passano a Workbench); restano solo nell'APK
     if (!TOOL && { banco: 1, beaconProg: 1, provaTbeam: 1, taratura: 1, officina: 1, mortaioProva: 1 }[c.v]) r = null;
     (r || home)(c.p);
@@ -140,6 +140,7 @@
     esci: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
     iniettore: '<path d="M18 3l3 3M16.5 4.5l3 3M19 6l-9 9-3-3 9-9M7 12l-4 4M4 15l2 2M10 15l-1 1"/>',
     chat: '<path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+    eventi: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
     prova: '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>',
     beacon: '<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>'
   };
@@ -164,6 +165,7 @@
     var voci = [];
     if (TOOL) voci = OFF_VOCI.map(function (x) { return [x[0], x[2], x[4]]; });
     else {
+    voci.push(['eventi', 'Eventi', function () { vai('eventi'); }]);
     if (me.team) voci.push(['team', 'Il mio team', function () { vai('team', me.team); }]);
     voci.push(['profilo', 'Profilo', function () { vai('profilo'); }]);
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
@@ -536,6 +538,17 @@
       if (esA) { var az = apriEs; apriEs = null; try { sessionStorage.removeItem('apriEs'); } catch (e) {} setTimeout(function () { vai('esercizio', esA.id + '~' + az); }, 0); }
       else if (!home.attesaEs) home.attesaEs = setTimeout(function () { home.attesaEs = null; if (apriEs) { apriEs = null; try { sessionStorage.removeItem('apriEs'); } catch (e) {} toast('Nessuna esercitazione in corso'); } }, 8000);
     }
+    tattica();
+  }
+  // inviti a cui non ho ancora risposto (badge sulla mappa tattica)
+  function invitiAperti() {
+    var st = S.stato(), me = st.me || {};
+    return attivi().filter(function (c) { if (c.prova) return false; var inv = me.team && (c.team || []).indexOf(me.team) >= 0, a = inv && miaAdesione(c.id); return inv && (!a || a.dopo); }).length;
+  }
+  // l'elenco di conflict, allenamenti e inviti (prima era la schermata iniziale)
+  function homeEventi() {
+    testata('Eventi');
+    var st = S.stato(), me = st.me;
     var lista = attivi(), inviti = [], promemoria = [];
     lista.forEach(function (c) {
       // anche chi organizza risponde, se il suo team è invitato; e vede comunque tutti i conflict
@@ -554,6 +567,152 @@
     promemoria.map(function (c) { return { t: c.inizio, el: cartaPromemoria(c) }; }).concat(all.map(function (a) { return { t: a.inizio || 0, el: cartaAllenamento(a) }; }))
       .concat(dz.map(function (x) { return { t: x.inizio, el: cartaDmz(x) }; }))
       .sort(function (x, y) { var cx = x.el.classList.contains('concluso'), cy = y.el.classList.contains('concluso'); return cx !== cy ? (cx ? 1 : -1) : cx ? y.t - x.t : x.t - y.t; }).forEach(function (x) { app.appendChild(x.el); });   // i conclusi in fondo
+  }
+
+  // ================= MAPPA TATTICA: la prima schermata
+  // Cartina a tutto schermo con la mia posizione (GPS del LoRa collegato, se no del telefono), le pattuglie e le bandiere
+  // che il LoRa sente, coordinate in UTM / MGRS / gradi / Roma40. Durante un evento usa la cartina dell'evento.
+  var TT = null;
+  function ttLS() { var L = {}; try { L = JSON.parse(localStorage.getItem('tattica') || '{}'); } catch (e) {} return L; }
+  function ttSalva(L) { try { localStorage.setItem('tattica', JSON.stringify(L)); } catch (e) {} }
+  function eventoTattico() {
+    var now = Date.now(), st = S.stato(), me = st.me || {};
+    var c = attivi().filter(function (c) { return c.campo && c.inizio - 3 * 3600e3 < now && now < c.fine && (P('conflitti') || (me.team && (c.team || []).indexOf(me.team) >= 0) || (c.invitati || []).indexOf(st.user.uid) >= 0); })[0];
+    if (c) return { nome: c.titolo || 'Conflict', campo: c.campo };
+    var a = allenamentiAttivi().filter(function (a) { return a.campo && (a.inizio || 0) - 3 * 3600e3 < now && now < (a.fine || (a.inizio || 0) + 6 * 3600e3); })[0];
+    return a ? { nome: a.titolo || 'Allenamento', campo: a.campo } : null;
+  }
+  function tattica() {
+    var L = ttLS(), ev = eventoTattico(), cid = ev ? ev.campo : L.campo;
+    if (cid && !ev && D.campi.length && !D.campi.some(function (x) { return x.id === cid && x.geo; })) cid = null;
+    document.body.classList.add('tattica-on');
+    var box = el('div', 'tt'); app.appendChild(box);
+    function alto() { box.style.height = Math.max(320, window.innerHeight - box.getBoundingClientRect().top) + 'px'; }
+    alto(); window.addEventListener('resize', alto);
+    var mapBox = el('div', 'tt-map'); box.appendChild(mapBox);
+    // barra in alto: posizione, formato, LoRa, inviti
+    var bar = el('div', 'tt-bar'), coo = el('button', 'tt-coo'), fmtB = el('button', 'tt-fmt'), lora = el('button', 'tt-lora'), inv = el('button', 'tt-inv');
+    [coo, fmtB, lora, inv].forEach(function (b) { b.type = 'button'; });
+    var sotto = el('div', 'tt-sotto');
+    var sx = el('div', 'tt-sx'); sx.appendChild(coo); sx.appendChild(sotto); bar.appendChild(sx); bar.appendChild(fmtB); bar.appendChild(lora); bar.appendChild(inv);
+    box.appendChild(bar);
+    var FMT = window.AC_COORD.FORMATI, C = window.AC_COORD;
+    function fmt() { return L.fmt || 'utm'; }
+    function cambiaFmt() { var i = FMT.map(function (f) { return f[0]; }).indexOf(fmt()); L.fmt = FMT[(i + 1) % FMT.length][0]; ttSalva(L); agg(); }
+    coo.onclick = cambiaFmt; fmtB.onclick = cambiaFmt;
+    lora.onclick = function () { vai('chat'); };
+    inv.onclick = function () { vai('eventi'); };
+    // pulsanti a destra
+    var fab = el('div', 'tt-fab');
+    var bC = bottone('⌖', 'tt-b', function () { if (mia && v) { v.posizione(mia.lat, mia.lon, mia.acc); segui = true; centraMia(); } else toast('Posizione non ancora disponibile'); });
+    var bM = bottone('▦', 'tt-b', scegliCartina);
+    var bCh = bottone('💬', 'tt-b', function () { vai('chat'); });
+    bC.title = 'Centra su di me'; bM.title = 'Cartina'; bCh.title = 'Chat LoRa';
+    [bC, bM, bCh].forEach(function (b) { fab.appendChild(b); }); box.appendChild(fab);
+    var scheda = el('div', 'tt-scheda'); scheda.hidden = true; box.appendChild(scheda);
+
+    var v = null, mia = null, segui = false, sel = null, fonte = '', telefono = null, watch = null, campo = null;
+    function centraMia() { if (v && mia && v.centraSu) v.centraSu(mia); }
+    // posizione: GPS del LoRa collegato (se ha il fix, dato di meno di un minuto) altrimenti GPS del telefono
+    function posizione() {
+      var io = CHAT.io, now = Date.now();
+      if (BANCO.via && io && io.fix && io.lat && now - (io._t || 0) < 60000) { fonte = 'LoRa'; return { lat: io.lat, lon: io.lon, acc: 5 }; }
+      if (telefono && now - telefono.t < 60000) { fonte = 'telefono'; return telefono; }
+      fonte = ''; return null;
+    }
+    if (navigator.geolocation) watch = navigator.geolocation.watchPosition(function (p) { telefono = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; agg(); }, function () {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    function nomeDi(id) { var l = CHAT.lora[id]; return l && l.nome ? l.nome : id; }
+    function fazDi(id) { var l = CHAT.lora[id]; return l && l.f && l.f !== 'nessuna' ? l.f : ''; }
+    function eta(t) { var s = Math.round((Date.now() - (t || 0)) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'; }
+    function giudizio(r) { return r == null ? '' : r >= -90 ? 'OTTIMO' : r >= -105 ? 'BUONO' : r >= -115 ? 'MEDIO' : r >= -125 ? 'SCARSO' : 'PESSIMO'; }
+    function oggetti() {
+      var out = [];
+      Object.keys(BANCO.pat || {}).forEach(function (id) { var j = BANCO.pat[id]; if (j.fix && j.lat) out.push({ k: 'pat', id: id, lat: j.lat, lon: j.lon, t: j._t, j: j }); });
+      Object.keys(BANCO.band || {}).forEach(function (id) { var j = BANCO.band[id]; if (j.lat) out.push({ k: 'band', id: id, lat: j.lat, lon: j.lon, t: j._t, j: j }); });
+      return out;
+    }
+    function segni() {
+      var out = [], now = Date.now();
+      oggetti().forEach(function (o) {
+        var vecchio = now - (o.t || 0) > 150000;
+        if (o.k === 'pat') out.push({ tipo: 'unita', lat: o.lat, lon: o.lon, colore: COLORI[fazDi(o.id)] || '#4aa3df', nome: nomeDi(o.id), sotto: eta(o.t), vecchio: vecchio, scelto: sel && sel.id === o.id });
+        else { var j = o.j; out.push({ tipo: 'area', lat: o.lat, lon: o.lon, r: 15, colore: COLORI[j.owner] || '#9a9a8c', sim: '⚑', nome: nomeDi(o.id), sotto: vecchio ? 'non si sente da ' + eta(o.t) : (j.pct && j.conq ? j.pct + '%' : ''), pct: j.conq ? j.pct : 0, contesa: j.contesa }); }
+      });
+      if (sel && sel.k === 'punto') out.push({ tipo: 'bersaglio', lat: sel.lat, lon: sel.lon, colore: '#f2a71b' });
+      if (sel && mia) { var q = selPos(); if (q) out.push({ tipo: 'linea', a: mia, lat: q.lat, lon: q.lon, colore: '#f2a71b' }); }
+      return out;
+    }
+    function selPos() { if (!sel) return null; if (sel.k === 'punto') return sel; var o = oggetti().filter(function (x) { return x.id === sel.id; })[0]; return o || null; }
+    function tocco(lat, lon) {
+      var vicino = null, best = 1e9;
+      oggetti().forEach(function (o) { var d = C.rotta({ lat: lat, lon: lon }, o).dist; if (d < best) { best = d; vicino = o; } });
+      var soglia = campo && campo.geo ? 25 * (v && v.mpp ? v.mpp() : 1.5) : 40;
+      sel = vicino && best < Math.max(25, soglia) ? { k: vicino.k, id: vicino.id } : { k: 'punto', lat: lat, lon: lon };
+      agg();
+    }
+    function copia(t) { try { navigator.clipboard.writeText(t).then(function () { toast('Coordinate copiate'); }); } catch (e) { prompt('Coordinate', t); } }
+    function disegnaScheda() {
+      var q = selPos(); if (!sel || !q) { scheda.hidden = true; return; }
+      scheda.hidden = false; scheda.innerHTML = '';
+      var tit, righe = [], o = sel.k === 'punto' ? null : oggetti().filter(function (x) { return x.id === sel.id; })[0];
+      if (sel.k === 'punto') tit = '✛ Punto scelto';
+      else if (sel.k === 'pat') tit = '▲ ' + nomeDi(sel.id) + (fazDi(sel.id) ? ' · ' + (fazDi(sel.id) === 'blu' ? 'BLU' : 'ROSSI') : '');
+      else tit = '⚑ ' + nomeDi(sel.id) + ' · ' + (o.j.owner === 'blu' ? 'BLU' : o.j.owner === 'rossa' ? 'ROSSI' : 'NEUTRA');
+      var h = el('h4', null, tit); if (sel.k === 'pat') h.style.color = COLORI[fazDi(sel.id)] || '#4aa3df'; scheda.appendChild(h);
+      var cTxt = C.testo(q.lat, q.lon, fmt());
+      righe.push(cTxt + (o ? ' · sentito ' + eta(o.t) + ' fa' : ''));
+      if (mia) { var rr = C.rotta(mia, q); righe.push('Da te: ' + C.metri(rr.dist) + ' · ' + Math.round(rr.az) + '° ' + rr.punto); }
+      else righe.push('Da te: posizione tua non ancora disponibile');
+      if (o && o.j.rssiLora != null) righe.push('Segnale ' + o.j.rssiLora + ' dBm · ' + giudizio(o.j.rssiLora) + (o.j.rip ? ' · via ripetitore' : '') + (o.j.batt != null && o.j.batt !== 255 ? ' · batteria ' + o.j.batt + '%' : ''));
+      righe.forEach(function (t) { scheda.appendChild(el('div', null, t)); });
+      var b = el('div', 'tt-sb');
+      if (sel.k === 'pat') b.appendChild(bottone('Scrivi', '', function () { vai('chat'); }));
+      b.appendChild(bottone('Copia coord.', '', function () { copia(cTxt); }));
+      b.appendChild(bottone('Chiudi', '', function () { sel = null; agg(); }));
+      scheda.appendChild(b);
+    }
+    function agg() {
+      var p = posizione();
+      if (p) { mia = p; if (v) v.posizione(p.lat, p.lon, p.acc); }
+      coo.textContent = mia ? C.testo(mia.lat, mia.lon, fmt()) : 'In attesa della posizione…';
+      fmtB.textContent = FMT.filter(function (f) { return f[0] === fmt(); })[0][1];
+      sotto.textContent = (fonte ? 'GPS ' + fonte : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '');
+      var io = CHAT.io;
+      lora.textContent = BANCO.via ? '📡 ' + (BANCO.avvio === 'HQ' ? 'HQ' : io && io.nome ? io.nome : 'LoRa') : '📡 —';
+      lora.classList.toggle('on', !!BANCO.via);
+      var n = invitiAperti(); inv.hidden = !n; inv.textContent = '✉ ' + n;
+      disegnaScheda();
+      if (v) v.ridisegna();
+    }
+    function scegliCartina() {
+      if (ev) { toast('Durante l\'evento la cartina è quella dell\'evento'); return; }
+      var lista = D.campi.filter(function (c) { return c.geo; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+      apriFoglio(function (f) {
+        f.appendChild(el('h3', null, 'Cartina'));
+        if (!lista.length) { f.appendChild(el('p', 'hint', 'Nessuna cartina con le coordinate.')); return; }
+        lista.forEach(function (cm) { f.appendChild(bottone((cm.id === cid ? '● ' : '') + cm.nome, cm.id === cid ? 'accent' : '', function () { L.campo = cm.id; ttSalva(L); chiudiFoglio(); mostra(); })); });
+      });
+    }
+    var tk = setInterval(agg, 2000);
+    var prima = chiusura; chiusura = function () {
+      clearInterval(tk); window.removeEventListener('resize', alto); if (watch != null) navigator.geolocation.clearWatch(watch);
+      if (v) v.chiudi(); document.body.classList.remove('tattica-on'); TT = null; if (prima) prima();
+    };
+    TT = { agg: function () { var e2 = eventoTattico(); if ((e2 && e2.campo) !== (ev && ev.campo)) mostra(); else agg(); } };   // inizia o finisce un evento: cambia cartina
+    if (!cid) {
+      var vuoto = el('div', 'tt-vuoto');
+      vuoto.appendChild(el('p', null, 'Scegli la cartina su cui lavorare.'));
+      vuoto.appendChild(bottone('▦ Scegli la cartina', 'accent', scegliCartina));
+      mapBox.appendChild(vuoto); agg(); return;
+    }
+    conCampo(cid, mapBox, function (cm0) {
+      campo = Object.assign({}, cm0, { punti: [] });
+      var g0 = { inizio: Date.now() + 864e5, durata: 60, fazioni: [{ team: 'blu', mob: null, partenza: [] }, { team: 'rossa', mob: null, partenza: [] }] };
+      v = F.vista(mapBox, { g: g0, campo: campo, team: null, colori: COLORI, nomi: {}, ora: Date.now, anteprima: true, mobile: true, allenamento: true, gps: false, segni: segni,
+        inquadra: function () { var o = oggetti().map(function (x) { return { lat: x.lat, lon: x.lon }; }); if (mia) o.push(mia); return o; },
+        onTocco: tocco });
+      agg();
+    });
   }
 
   // funzioni in prova, aperte a tutti: per ora il mortaio
@@ -1633,7 +1792,7 @@
   // il LoRa collegato dice chi è: se non è come lo vuole il telefono, glielo diciamo
   function chatIo(j) {
     var nuovo = !CHAT.io || CHAT.io.id !== j.pat;
-    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op };
+    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat };
     if (nuovo) tagPerLora(j.nome).then(function (t) { if (t && CHAT.io && t !== CHAT.io.sq) bancoInvia('squadra ' + t); });
     var v = chatVoluto(), cc = chatConf();
     if (v.f && (cc.nome || !j.nome) && (CHAT.io.nome !== v.nome || CHAT.io.f !== v.f) && Date.now() - CHAT.chiT > 5000) { CHAT.chiT = Date.now(); bancoInvia('chi ' + v.f + ' ' + v.nome); }
@@ -5711,7 +5870,8 @@
   // ridisegna solo le schermate "statiche" (non la mappa né i moduli in compilazione)
   function ridisegna() {
     var v = corrente().v;
-    if (v === 'home' || v === 'organizza' || (v === 'team' && !document.activeElement.matches('input,textarea,select'))) mostra();
+    if (v === 'home' && TT) { TT.agg(); return; }
+    if (v === 'home' || v === 'eventi' || v === 'organizza' || (v === 'team' && !document.activeElement.matches('input,textarea,select'))) mostra();
     else if (v === 'allenamento' && !app.querySelector('.all-mappa')) mostra();   // appena creato: arriva un attimo dopo
     else if (v === 'conflitto') {
       var c = D.conflitti.filter(function (x) { return x.id === corrente().p; })[0];

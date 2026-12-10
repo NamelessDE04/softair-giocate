@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.2.2"
+#define VERSIONE "2.3.0"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1332,6 +1332,17 @@ void loop() {
   if (statoLoRa == 0 && millis() > annuncio) { annuncio = millis() + 120000 + random(0, 8000); annuncia(faz); }
   uint8_t p[16 + CHAT_MAX]; size_t n; float rs, sn; bool copia;
   if (leggiPacchetto(p, sizeof(p) - 1, n, rs, sn, true, copia) && n) {
+    if (n >= 18 && p[0] == 'A' && p[1] == 'C' && p[2] == T_PAT) {
+      int32_t la, lo; memcpy(&la, p + 7, 4); memcpy(&lo, p + 11, 4); char h[260];
+      snprintf(h, sizeof(h), "{\"pattuglia\":\"%s\",\"seq\":%u,\"batt\":%u,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sat\":%u,\"hdop\":%.1f,\"rssiLora\":%.0f,\"snr\":%.1f,\"rip\":%s}",
+               idTesto((p[3] << 8) | p[4]).c_str(), p[5], p[6], (p[17] & 1) ? "true" : "false", la / 1e6, lo / 1e6, p[15], p[16] / 10.0, rs, sn, copia ? "true" : "false");
+      if (bleConnesso || usbVisto) esci(h);
+    } else if (n >= TESTA && p[0] == 'A' && p[1] == 'C' && p[2] == T_STATO) {
+      int32_t la, lo; memcpy(&la, p + 10, 4); memcpy(&lo, p + 14, 4); char h[300];
+      snprintf(h, sizeof(h), "{\"bandiera\":\"%s\",\"seq\":%u,\"blu\":%u,\"rossi\":%u,\"owner\":%s,\"conq\":%s,\"pct\":%u,\"contesa\":%s,\"batt\":%u,\"lat\":%.6f,\"lon\":%.6f,\"gpsFisso\":%s,\"rssiLora\":%.0f,\"rip\":%s,\"tag\":[]}",
+               idTesto((p[3] << 8) | p[4]).c_str(), p[5], p[7], p[8], jsonFaz(p[18]).c_str(), jsonFaz(p[19]).c_str(), p[20], (p[21] & 1) ? "true" : "false", p[6], la / 1e6, lo / 1e6, (p[21] & 2) ? "true" : "false", rs, copia ? "true" : "false");
+      if (bleConnesso || usbVisto) esci(h);
+    }
     if (!chatRicevi(p, n, rs) && n > 5 && p[0] == 'A' && p[1] == 'C' && p[2] == T_RISP) {
       p[n] = 0; esci("{\"risposta\":\"" + idTesto((p[3] << 8) | p[4]) + "\",\"testo\":\"" + pulito(String((char *)p + 5)) + "\",\"rssiLora\":" + String((int)rs) + "}");
     }
@@ -1367,7 +1378,7 @@ void loop() {
 // stato per l'app della chat (lo stesso formato del firmware 1.x): chi sono, fazione, batteria, GPS
 String statoJson() {
   return "{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
-         ",\"sat\":" + String(gps.satellites.value()) + ",\"gpsDati\":" + String(gps.charsProcessed()) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
+         ",\"sat\":" + String(gps.satellites.value()) + ",\"gpsDati\":" + String(gps.charsProcessed()) + (gpsOk() ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) + ",\"hdop\":" + String(gps.hdop.hdop(), 1) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
 }
 bool comando(const String &c) {
   String low = c; low.toLowerCase();

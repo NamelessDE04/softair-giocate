@@ -489,6 +489,13 @@
           if (q.nome) s += testo(String(q.nome).toUpperCase(), m.x, m.y + ra + 13 * k, 15 * k, 'fz-lab');
           if (q.sotto) s += testo(q.sotto, m.x, m.y + ra + 30 * k, 12 * k, 'fz-lab');
         }
+        else if (q.tipo === 'unita') {
+          // unità (pattuglia): triangolo col nome e l'età del dato; sbiadita se il dato è vecchio
+          var kk = 13 * k, op = q.vecchio ? ' opacity=".5"' : '';
+          if (q.scelto) s += '<circle cx="' + m.x + '" cy="' + m.y + '" r="' + (kk * 1.9) + '" fill="none" stroke="#f2a71b" stroke-width="' + (2.5 * k) + '"/>';
+          s += '<path' + op + ' d="M' + m.x + ' ' + (m.y - kk) + 'L' + (m.x + kk * .95) + ' ' + (m.y + kk * .75) + 'L' + (m.x - kk * .95) + ' ' + (m.y + kk * .75) + 'Z" fill="' + c + '" stroke="#fff" stroke-width="' + (2.2 * k) + '" stroke-linejoin="round"/>';
+          if (q.nome) s += '<g' + op + '>' + testo(String(q.nome).toUpperCase(), m.x, m.y + kk + 11 * k, 13 * k, 'fz-lab') + (q.sotto ? testo(q.sotto, m.x, m.y + kk + 25 * k, 11 * k, 'fz-lab') : '') + '</g>';
+        }
         else if (q.tipo === 'pallino') s += '<circle cx="' + m.x + '" cy="' + m.y + '" r="' + (12 * k) + '" fill="' + c + '" stroke="#fff" stroke-width="' + (2.4 * k) + '"/><text x="' + m.x + '" y="' + m.y + '" font-size="' + (10 * k) + '" text-anchor="middle" dominant-baseline="central" style="fill:#fff;font-weight:700;font-family:sans-serif">' + esc(q.nome || '') + '</text>';
         else if (q.tipo === 'linea' && q.a) { var a2 = px(campo, q.a.lat, q.a.lon); s += '<path d="M' + a2.x + ' ' + a2.y + 'L' + m.x + ' ' + m.y + '" stroke="' + c + '" stroke-width="' + (2 * k) + '" stroke-dasharray="' + (6 * k) + ' ' + (5 * k) + '"/>'; }
         if (q.testo) s += '<text x="' + m.x + '" y="' + (m.y + 26 * k) + '" font-size="' + (13 * k) + '" text-anchor="middle" class="fz-lab" style="fill:' + c + '">' + esc(q.testo) + '</text>';
@@ -641,6 +648,7 @@
     aggiorna();
     return {
       aggiorna: aggiorna, posizione: impostaPos, centra: adatta, zonaQr: zonaQr, evidenzia: evidenzia,
+      centraSu: function (pos) { if (campo.geo) centraSu(pos); }, mpp: function () { return mpp(campo) / sc; },
       ridisegna: function () { disegna(); }, miaPos: function () { return mia; }, zona: function () { return zonaMia; },
       chiudi: function () {
         clearInterval(tic); clearInterval(battito); window.removeEventListener('resize', adatta);
