@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.4';
+  var VERSIONE = '2.5';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -657,7 +657,9 @@
         if (orga) Object.keys(dir.pat || {}).forEach(function (id) { var j = dir.pat[id]; metti('pat', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
         Object.keys(dir.band || {}).forEach(function (id) { var j = dir.band[id], p = (dir.pos || {})[id]; if (!j.lat && p) j = Object.assign({}, j, { lat: p.lat, lon: p.lon }); metti('band', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
       }
-      return Object.keys(m).map(function (k) { return m[k]; });
+      var per = {};
+      Object.keys(m).forEach(function (k) { var o = m[k]; if (Date.now() - (o.t || 0) > 600000) return; if (!per[o.id] || per[o.id].t < o.t) per[o.id] = o; });
+      return Object.keys(per).map(function (k) { return per[k]; });
     }
     function segni() {
       var out = [], now = Date.now();
@@ -3170,7 +3172,9 @@
     var dirInfo = el('p', 'hint'); if (diretta) k.appendChild(dirInfo);
     if (!diretta && !TOOL) {
       // pubblica online la situazione dell'HQ (se c'è internet), così altri la seguono da «Diretta HQ»
-      bt.appendChild(bottone(LS.pubblica ? '🌐 In diretta online (ferma)' : '🌐 Pubblica in diretta', LS.pubblica ? 'accent' : '', function () { LS.pubblica = !LS.pubblica; salva(); sostituisci('lab', cid); }));
+      bt.appendChild(bottone(LS.pubblica ? '🌐 In diretta online (ferma)' : '🌐 Pubblica in diretta', LS.pubblica ? 'accent' : '', function () { LS.pubblica = !LS.pubblica; salva();
+        if (LS.pubblica) { b.band = {}; b.pat = {}; b.basi = {}; b.storia = []; colpi = []; if (b.via) setTimeout(function () { bancoInvia('sync'); }, 300); }   // nuova diretta: via la roba vecchia
+        sostituisci('lab', cid); }));
     }
     var pubInfo = el('p', 'hint'); if (!diretta && !TOOL && LS.pubblica) k.appendChild(pubInfo);
     var pubOk = 0, pubErr = '';
@@ -3400,8 +3404,9 @@
       setInterval(pubStato, 2000); pubStato();
       pubTk = setInterval(function () {
         if (!b.via) return;
-        var pulisci = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); delete x.tag; r[k2] = x; }); return r; };
-        S.scriviDiretta({ t: Date.now(), campo: cid, pos: Object.keys(b.band).reduce(function (a2, k2) { var q = posDi(k2); if (q) a2[k2] = { lat: q.lat, lon: q.lon }; return a2; }, {}), band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
+        var fresco = function (x) { return Date.now() - (x._t || 0) < 600000; };
+        var pulisci = function (o, altro) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); if (!fresco(x)) return; if (altro && altro[k2] && (altro[k2]._t || 0) > (x._t || 0)) return; delete x.tag; r[k2] = x; }); return r; };
+        S.scriviDiretta({ t: Date.now(), campo: cid, pos: Object.keys(b.band).reduce(function (a2, k2) { var q = posDi(k2); if (q) a2[k2] = { lat: q.lat, lon: q.lon }; return a2; }, {}), band: pulisci(b.band, b.pat), pat: pulisci(b.pat, b.band), basi: pulisci(b.basi), oggetti: b.oggetti || {},
           colpi: colpi.filter(function (c) { return Date.now() - c.t < 120000; }), storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
           hq: b.hq ? { lat: b.hq.lat || null, lon: b.hq.lon || null, batt: b.hq.batt } : null,
           lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).then(function () { pubOk = Date.now(); pubErr = ''; }, function (e) { pubErr = (e && (e.code || e.message)) || 'errore'; });
