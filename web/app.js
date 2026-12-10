@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.6';
+  var VERSIONE = '2.7';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -138,12 +138,22 @@
     profilo: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
     organizza: '<path d="M4 6h16M4 12h10M4 18h13"/><circle cx="18" cy="12" r="2.2"/>',
     esci: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+    aggiorna: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
     iniettore: '<path d="M18 3l3 3M16.5 4.5l3 3M19 6l-9 9-3-3 9-9M7 12l-4 4M4 15l2 2M10 15l-1 1"/>',
     chat: '<path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
     eventi: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
     prova: '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>',
     beacon: '<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>'
   };
+  // aggiornamento a mano: butta la copia dell'app salvata dal browser e ricarica dal server (dati, accesso e impostazioni restano)
+  function aggiornaApp() {
+    toast('Aggiorno l\'app…');
+    var p = [];
+    try { if (navigator.serviceWorker) p.push(navigator.serviceWorker.getRegistrations().then(function (rr) { return Promise.all(rr.map(function (r) { return r.update().catch(function () {}); })); })); } catch (e) {}
+    try { if (window.caches) p.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf('airsoft-conflict') === 0; }).map(function (x) { return caches.delete(x); })); })); } catch (e) {}
+    Promise.all(p).catch(function () {}).then(function () { location.reload(); });
+    setTimeout(function () { location.reload(); }, 4000);
+  }
   function chiudiMenu() {
     var m = $('menuTendina'); if (!m) return;
     m.classList.remove('su'); $('btnMenu').classList.remove('aperto');
@@ -171,6 +181,7 @@
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
     if (!TOOL && P('workbench')) voci.push(['workbench', 'Workbench', function () { location.href = 'workbench/'; }]);
     if (st.dev || P('conflitti')) voci.push(['prova', 'Sala HQ', function () { vai('lab'); }]);
+    voci.push(['aggiorna', 'Aggiorna l\'app (v' + VERSIONE + ')', aggiornaApp]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
     }
     voci.forEach(function (v) {
