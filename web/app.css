@@ -993,3 +993,10 @@ body.tattica-on .versione { display: none; }
 .tt-sb { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .tt-sb .btn { flex: 1; min-width: 90px; padding: 7px 6px; }
 .tt-vuoto { margin: auto; text-align: center; color: #c9c19c; padding: 20px; }
+.tt-chat { position: absolute; left: 0; right: 0; bottom: 0; height: 78%; z-index: 9; background: #0d110b; border-top: 2px solid #f2a71b; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; box-shadow: 0 -8px 24px rgba(0,0,0,.5); }
+.tt-chat-t { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #2e3826; color: #f2c46b; }
+.tt-chat-t .tt-x { width: 38px; height: 34px; padding: 0; }
+.tt-chat-c { flex: 1; overflow: auto; padding: 8px 10px calc(10px + var(--sa-b, 0px)); }
+.tt-chat-c .chat { max-width: 640px; margin: 0 auto; }
+.tt-fab .tt-b.nuovi { background: #f2a71b; color: #1a1205; font-size: 16px; font-weight: 700; }
+.tt-chat-c .chat-lista { max-height: 34vh; }

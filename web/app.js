@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.3';
+  var VERSIONE = '2.4';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -169,7 +169,6 @@
     if (me.team) voci.push(['team', 'Il mio team', function () { vai('team', me.team); }]);
     voci.push(['profilo', 'Profilo', function () { vai('profilo'); }]);
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
-    if (st.dev || (st.ruolo && st.ruolo !== 'truppa')) voci.push(['chat', 'Chat LoRa', function () { vai('chat'); }]);
     if (!TOOL && P('workbench')) voci.push(['workbench', 'Workbench', function () { location.href = 'workbench/'; }]);
     if (st.dev || P('conflitti')) voci.push(['prova', 'Sala HQ', function () { vai('lab'); }]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
@@ -599,16 +598,30 @@
     function fmt() { return L.fmt || 'utm'; }
     function cambiaFmt() { var i = FMT.map(function (f) { return f[0]; }).indexOf(fmt()); L.fmt = FMT[(i + 1) % FMT.length][0]; ttSalva(L); agg(); }
     coo.onclick = cambiaFmt; fmtB.onclick = cambiaFmt;
-    lora.onclick = function () { vai('chat'); };
+    lora.onclick = function () { apriChat(); };
     inv.onclick = function () { vai('eventi'); };
     // pulsanti a destra
     var fab = el('div', 'tt-fab');
     var bC = bottone('⌖', 'tt-b', function () { if (mia && v) { v.posizione(mia.lat, mia.lon, mia.acc); segui = true; centraMia(); } else toast('Posizione non ancora disponibile'); });
     var bM = bottone('▦', 'tt-b', scegliCartina);
-    var bCh = bottone('💬', 'tt-b', function () { vai('chat'); });
+    var bCh = bottone('💬', 'tt-b', function () { apriChat(); });
     bC.title = 'Centra su di me'; bM.title = 'Cartina'; bCh.title = 'Chat LoRa';
     [bC, bM, bCh].forEach(function (b) { fab.appendChild(b); }); box.appendChild(fab);
     var scheda = el('div', 'tt-scheda'); scheda.hidden = true; box.appendChild(scheda);
+    // pannello della chat LoRa (con il collegamento del LoRa in cima): scorre dal basso sopra la mappa
+    var pan = el('div', 'tt-chat'); pan.hidden = true; box.appendChild(pan);
+    var panTesta = el('div', 'tt-chat-t'), panCorpo = el('div', 'tt-chat-c');
+    panTesta.appendChild(el('b', null, '📡 Chat LoRa'));
+    var panX = bottone('✕', 'tt-x', chiudiChat); panTesta.appendChild(panX);
+    pan.appendChild(panTesta); pan.appendChild(panCorpo);
+    var fermaChat = null, letti = CHAT.msg.length;
+    function apriChat(canale) {
+      if (fermaChat) { fermaChat(); fermaChat = null; }
+      panCorpo.innerHTML = ''; pan.hidden = false; chatPannello = true; letti = CHAT.msg.length;
+      fermaChat = pagChat(canale || 'g', { box: panCorpo, cambia: function (x) { apriChat(x); } });
+      agg();
+    }
+    function chiudiChat() { if (fermaChat) { fermaChat(); fermaChat = null; } pan.hidden = true; chatPannello = false; letti = CHAT.msg.length; agg(); }
 
     var v = null, mia = null, segui = false, sel = null, fonte = '', telefono = null, watch = null, campo = null;
     // seconda fonte: la diretta dell'HQ (via internet). Gli organizzatori vedono tutto; i giocatori dalla diretta solo le bandiere
@@ -682,7 +695,7 @@
       if (o && o.j.rssiLora != null) righe.push('Segnale ' + o.j.rssiLora + ' dBm · ' + giudizio(o.j.rssiLora) + (o.j.rip ? ' · via ripetitore' : '') + (o.j.batt != null && o.j.batt !== 255 ? ' · batteria ' + o.j.batt + '%' : ''));
       righe.forEach(function (t) { scheda.appendChild(el('div', null, t)); });
       var b = el('div', 'tt-sb');
-      if (sel.k === 'pat') b.appendChild(bottone('Scrivi', '', function () { vai('chat'); }));
+      if (sel.k === 'pat') b.appendChild(bottone('Scrivi', '', function () { apriChat('d:' + sel.id); }));
       b.appendChild(bottone('Copia coord.', '', function () { copia(cTxt); }));
       b.appendChild(bottone('Chiudi', '', function () { sel = null; agg(); }));
       scheda.appendChild(b);
@@ -697,6 +710,8 @@
       lora.textContent = BANCO.via ? '📡 ' + (BANCO.avvio === 'HQ' ? 'HQ' : io && io.nome ? io.nome : 'LoRa') : '📡 —';
       lora.classList.toggle('on', !!BANCO.via);
       var n = invitiAperti(); inv.hidden = !n; inv.textContent = '✉ ' + n;
+      if (chatPannello) letti = CHAT.msg.length;
+      var nuovi = Math.max(0, CHAT.msg.length - letti); bCh.textContent = nuovi ? '💬' + nuovi : '💬'; bCh.classList.toggle('nuovi', nuovi > 0);
       disegnaScheda();
       if (v) v.ridisegna();
     }
@@ -711,7 +726,7 @@
     }
     var tk = setInterval(agg, 2000);
     var prima = chiusura; chiusura = function () {
-      clearInterval(tk); window.removeEventListener('resize', alto); if (watch != null) navigator.geolocation.clearWatch(watch); try { stopDirT && stopDirT(); } catch (e) {}
+      clearInterval(tk); window.removeEventListener('resize', alto); if (fermaChat) fermaChat(); chatPannello = false; if (watch != null) navigator.geolocation.clearWatch(watch); try { stopDirT && stopDirT(); } catch (e) {}
       if (v) v.chiudi(); document.body.classList.remove('tattica-on'); TT = null; if (prima) prima();
     };
     TT = { agg: function () { var e2 = eventoTattico(); if ((e2 && e2.campo) !== (ev && ev.campo)) mostra(); else agg(); } };   // inizia o finisce un evento: cambia cartina
@@ -1764,7 +1779,7 @@
     if (CHAT.msg.some(function (m) { return m.k === k; })) return;
     CHAT.msg.push({ k: k, da: c.da, nome: c.nome, f: c.f, tipo: c.tipo, a: c.a, testo: c.testo, t: Date.now(), rssi: c.rssi, hop: c.hop, ev: chatEvento() });
     chatSalva();
-    if (corrente().v !== 'chat') { toast('📡 ' + c.nome + ': ' + c.testo); try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) {} }
+    if (corrente().v !== 'chat' && !chatPannello) { toast('📡 ' + c.nome + ': ' + c.testo); try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) {} }
     suonoMessaggio();
   }
   function chatInviato(c) {
@@ -1829,9 +1844,11 @@
     if (fatti) chatSalva();
   }
   setInterval(chatCaricaStorico, 60000); setTimeout(chatCaricaStorico, 15000);
-  function pagChat(arg) {
-    testata('Chat LoRa');
-    var b = BANCO, canale = arg || 'g', box = el('div', 'chat'); app.appendChild(box);
+  var chatPannello = false;   // chat aperta sopra la mappa: niente avvisi a parte
+  function pagChat(arg, dentro) {
+    if (!dentro) testata('Chat LoRa');
+    var b = BANCO, canale = arg || 'g', box = el('div', 'chat'); (dentro ? dentro.box : app).appendChild(box);
+    function vaiCanale(x) { if (dentro) dentro.cambia(x); else sostituisci('chat', x); }
     var testa = el('div', 'carta chat-testa'), schede = el('div', 'chat-schede'), lista = el('div', 'chat-lista'), scrivi = el('form', 'chat-scrivi');
     box.appendChild(testa); box.appendChild(schede); box.appendChild(lista); box.appendChild(scrivi);
     var ta = el('textarea'); ta.rows = 2; ta.maxLength = 60; ta.enterKeyHint = 'send'; ta.placeholder = 'Messaggio (anche coordinate: 32T 0356 4983)'; var cont = el('small', 'hint');
@@ -1875,7 +1892,7 @@
       var tabs = [['g', '🌐 Globale']]; if (!hq()) tabs.push(['f', '⚑ Fazione']); tabs.push(['d', '✉ Diretti']);
       tabs.forEach(function (x) {
         var on = canale === x[0] || (x[0] === 'd' && canale.indexOf('d:') === 0);
-        var t = el('button', 'chat-scheda' + (on ? ' su' : ''), x[1]); t.type = 'button'; t.onclick = function () { sostituisci('chat', x[0]); }; schede.appendChild(t);
+        var t = el('button', 'chat-scheda' + (on ? ' su' : ''), x[1]); t.type = 'button'; t.onclick = function () { vaiCanale(x[0]); }; schede.appendChild(t);
       });
     }
     function quando(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -1889,7 +1906,7 @@
           r.appendChild(el('b', null, (l.nome || id) + (l.f && l.f !== 'nessuna' ? ' · ' + esNomeFaz(l.f) : '')));
           r.appendChild(el('small', 'hint', 'visto ' + (sec < 60 ? sec + ' s' : Math.round(sec / 60) + ' min') + ' fa · ' + (l.hop ? 'tramite ripetitore' : 'diretto ' + l.rssi + ' dBm') + ' · batt ' + (l.batt === 255 ? 'USB' : l.batt + '%')));
           if (sec > 180) r.classList.add('vecchio');
-          r.onclick = function () { sostituisci('chat', 'd:' + id); }; lista.appendChild(r);
+          r.onclick = function () { vaiCanale('d:' + id); }; lista.appendChild(r);
         });
         scrivi.hidden = true; return;
       }
@@ -1921,7 +1938,9 @@
     var prima = b.cb, prossimo = null;
     b.cb = function () { if (prima) prima(); if (prossimo) return; prossimo = setTimeout(function () { prossimo = null; tutto(); }, 300); };
     var tk = setInterval(tutto, 5000); tutto();
-    var ch = chiusura; chiusura = function () { clearInterval(tk); b.cb = prima; if (ch) ch(); };
+    function ferma() { clearInterval(tk); b.cb = prima; }
+    if (dentro) return ferma;
+    var ch = chiusura; chiusura = function () { ferma(); if (ch) ch(); };
   }
   // storico della chat di un evento finito (pagina dell'allenamento)
   function cartaChatStorico(a) {
