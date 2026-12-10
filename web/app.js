@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.9';
+  var VERSIONE = '2.10';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1838,7 +1838,7 @@
   function tagPerLora(nome) { var q = squadraDaNome(nome); return q ? tagDiSquadra(q.t.id, q.sq.id).then(function (r) { return r && r.tag; }) : tagSquadraMia(); }
   // il LoRa collegato dice chi è: se non è come lo vuole il telefono, glielo diciamo
   function chatIo(j) {
-    if ('gpsDati' in j && !/^2\./.test(String(BANCO.versione || ''))) BANCO.versione = '2';   // solo il firmware unico manda gpsDati: niente "chi" che sovrascrive Workbench
+    if (j.fw) BANCO.versione = j.fw; else if ('gpsDati' in j && !/^2\./.test(String(BANCO.versione || ''))) BANCO.versione = '2';   // solo il firmware unico manda gpsDati: niente "chi" che sovrascrive Workbench
     var nuovo = !CHAT.io || CHAT.io.id !== j.pat;
     CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat, rx: j.rx, sentiti: j.sentiti || null };
     if (nuovo) tagPerLora(j.nome).then(function (t) { if (t && CHAT.io && t !== CHAT.io.sq) bancoInvia('squadra ' + t); });
@@ -1954,7 +1954,7 @@
     }
     var firma = '';
     function tutto() {
-      var f = JSON.stringify([b.via, b.avvio, CHAT.io && [CHAT.io.nome, CHAT.io.f, CHAT.io.batt], CHAT.msg.length, CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato, Object.keys(CHAT.lora).length, Math.floor(Date.now() / 30000)]);
+      var f = JSON.stringify([b.via, b.avvio, loraUnico(), CHAT.io && [CHAT.io.nome, CHAT.io.f, CHAT.io.batt, CHAT.io.fix, JSON.stringify(CHAT.io.sentiti || '')], CHAT.msg.length, CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato, Object.keys(CHAT.lora).length, Math.floor(Date.now() / 30000)]);
       if (f === firma) return; firma = f;
       if (!(testa.contains(document.activeElement) && document.activeElement.matches('input,select,textarea'))) testata2();
       schede2(); lista2(); ta.oninput();
