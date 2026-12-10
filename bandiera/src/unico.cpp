@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.3.1"
+#define VERSIONE "2.3.2"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -1247,6 +1247,14 @@ String msgNome = "", msgTesto = "", msgTipo = ""; uint32_t msgDa = 0; bool msgNu
 #define STORIA 12
 String storia[STORIA]; int nStoria = 0;
 String statoJson();
+// chi sente questa pattuglia (per capire se il problema è la portata o il GPS)
+struct Sentito { uint16_t id; int rssi; uint32_t t; bool fix; uint8_t tipo; } sentiti[8]; int nSentiti = 0; uint32_t nRx = 0;
+void sente(uint16_t id, float rssi, bool fix, uint8_t tipo) {
+  if (id == mioId) return;
+  int i = 0; for (; i < nSentiti; i++) if (sentiti[i].id == id) break;
+  if (i == nSentiti) { if (nSentiti < 8) nSentiti++; else { i = 0; for (int k = 1; k < 8; k++) if (sentiti[k].t < sentiti[i].t) i = k; } }
+  sentiti[i].id = id; sentiti[i].rssi = (int)rssi; sentiti[i].t = millis(); sentiti[i].tipo = tipo; if (tipo != T_ANN) sentiti[i].fix = fix;
+}
 void ricordaMsg(const String &j) { if (nStoria < STORIA) storia[nStoria++] = j; else { for (int i = 1; i < STORIA; i++) storia[i - 1] = storia[i]; storia[STORIA - 1] = j; } }
 void carica() {
   faz = impNum("fazione"); ogniMs = (uint32_t)impNum("posogni") * 1000UL; schermoMs = (uint32_t)impNum("schermo") * 1000UL; notte = impNum("notte"); saltiRete = impNum("salti");
@@ -1337,6 +1345,8 @@ void loop() {
   if (statoLoRa == 0 && millis() > annuncio) { annuncio = millis() + 120000 + random(0, 8000); annuncia(faz); }
   uint8_t p[16 + CHAT_MAX]; size_t n; float rs, sn; bool copia;
   if (leggiPacchetto(p, sizeof(p) - 1, n, rs, sn, true, copia) && n) {
+    nRx++;
+    if (n >= 5 && p[0] == 'A' && p[1] == 'C') sente((p[3] << 8) | p[4], rs, p[2] == T_PAT ? (n >= 18 && (p[17] & 1)) : p[2] == T_STATO ? (n >= TESTA && (p[21] & 2)) : false, p[2]);
     if (n >= 18 && p[0] == 'A' && p[1] == 'C' && p[2] == T_PAT) {
       int32_t la, lo; memcpy(&la, p + 7, 4); memcpy(&lo, p + 11, 4); char h[260];
       snprintf(h, sizeof(h), "{\"pattuglia\":\"%s\",\"seq\":%u,\"batt\":%u,\"fix\":%s,\"lat\":%.6f,\"lon\":%.6f,\"sat\":%u,\"hdop\":%.1f,\"rssiLora\":%.0f,\"snr\":%.1f,\"rip\":%s}",
@@ -1382,7 +1392,13 @@ void loop() {
 }
 // stato per l'app della chat (lo stesso formato del firmware 1.x): chi sono, fazione, batteria, GPS
 String statoJson() {
-  return "{\"pat\":\"" + idTesto(mioId) + "\",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
+  String sv = "["; bool primo = true;
+  for (int i = 0; i < nSentiti; i++) {
+    uint32_t s = (millis() - sentiti[i].t) / 1000; if (s > 600) continue;
+    sv += String(primo ? "" : ",") + "{\"id\":\"" + idTesto(sentiti[i].id) + "\",\"rssi\":" + String(sentiti[i].rssi) + ",\"s\":" + String(s) + ",\"fix\":" + (sentiti[i].fix ? "true" : "false") + "}"; primo = false;
+  }
+  sv += "]";
+  return "{\"pat\":\"" + idTesto(mioId) + "\",\"fw\":\"" VERSIONE "\",\"rx\":" + String(nRx) + ",\"sentiti\":" + sv + ",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
          ",\"sat\":" + String(gps.satellites.value()) + ",\"gpsDati\":" + String(gps.charsProcessed()) + (gpsOk() ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) + ",\"hdop\":" + String(gps.hdop.hdop(), 1) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
 }
 bool comando(const String &c) {

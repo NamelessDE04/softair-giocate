@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.8';
+  var VERSIONE = '2.9';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -639,8 +639,8 @@
     var st0 = S.stato(), orga = !!(st0.dev || (st0.ruolo && st0.ruolo !== 'truppa'));
     var dir = null, dirScarto = 0, dirColpi = [];
     var stopDirT = S.ascoltaDiretta(function (d) {
-      if (!d || Date.now() - d.t > 6 * 3600e3) { dir = null; agg(); return; }
-      dir = d; dirScarto = Date.now() - d.t;
+      if (!d || Date.now() - d.t > 120000) { dir = null; agg(); return; }   // diretta finita (o ferma da più di 2 minuti)
+      dir = d; dir._ric = Date.now(); dirScarto = Date.now() - d.t;
       dirColpi = (d.colpi || []).map(function (c) { return { lat: c.lat, lon: c.lon, t: c.t + dirScarto }; });
       Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
       agg();
@@ -664,6 +664,7 @@
       function metti(k, id, j, t, da) { if (!j || !j.lat || (k === 'pat' && !j.fix)) return; var o = m[k + id]; if (o && o.t >= t) return; m[k + id] = { k: k, id: id, lat: j.lat, lon: j.lon, t: t, j: j, da: da }; }
       Object.keys(BANCO.pat || {}).forEach(function (id) { metti('pat', id, BANCO.pat[id], BANCO.pat[id]._t, 'LoRa'); });
       Object.keys(BANCO.band || {}).forEach(function (id) { metti('band', id, BANCO.band[id], BANCO.band[id]._t, 'LoRa'); });
+      if (dir && Date.now() - dir._ric > 60000) dir = null;   // il PC dell'HQ ha smesso di pubblicare
       if (dir) {
         if (orga) Object.keys(dir.pat || {}).forEach(function (id) { var j = dir.pat[id]; metti('pat', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
         Object.keys(dir.band || {}).forEach(function (id) { var j = dir.band[id], p = (dir.pos || {})[id]; if (!j.lat && p) j = Object.assign({}, j, { lat: p.lat, lon: p.lon }); metti('band', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
@@ -1839,7 +1840,7 @@
   function chatIo(j) {
     if ('gpsDati' in j && !/^2\./.test(String(BANCO.versione || ''))) BANCO.versione = '2';   // solo il firmware unico manda gpsDati: niente "chi" che sovrascrive Workbench
     var nuovo = !CHAT.io || CHAT.io.id !== j.pat;
-    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat };
+    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat, rx: j.rx, sentiti: j.sentiti || null };
     if (nuovo) tagPerLora(j.nome).then(function (t) { if (t && CHAT.io && t !== CHAT.io.sq) bancoInvia('squadra ' + t); });
     var v = chatVoluto(), cc = chatConf();
     if (!loraUnico() && v.f && (cc.nome || !j.nome) && (CHAT.io.nome !== v.nome || CHAT.io.f !== v.f) && Date.now() - CHAT.chiT > 5000) { CHAT.chiT = Date.now(); bancoInvia('chi ' + v.f + ' ' + v.nome); }
@@ -1898,6 +1899,9 @@
         var io0 = CHAT.io;
         testa.appendChild(el('b', null, '📡 ' + (io0.nome || 'LoRa ' + io0.id) + ' · ' + (io0.f ? esNomeFaz(io0.f) : 'nessuna fazione') + ' · batteria ' + (io0.batt === 255 ? 'USB' : io0.batt + '%')));
         testa.appendChild(el('small', 'hint', 'Fazione e nome sono quelli salvati nel LoRa: si cambiano con Workbench.'));
+        var gps0 = io0.fix ? 'GPS ok' : 'GPS senza fix: gli altri non ti vedono sulla mappa';
+        var sv0 = (io0.sentiti || []).map(function (x) { var l = CHAT.lora[x.id]; return (l && l.nome ? l.nome : x.id) + ' ' + x.rssi + ' dBm, ' + (x.s < 90 ? x.s + ' s' : Math.round(x.s / 60) + ' min') + ' fa' + (x.fix ? '' : ' (senza GPS)'); });
+        testa.appendChild(el('p', 'hint', '🛰 ' + gps0 + ' · 📶 ' + (io0.sentiti ? (sv0.length ? 'Il tuo LoRa sente: ' + sv0.join(' · ') : 'Il tuo LoRa non sente nessuno (portata?)') : '')));
       } else if (CHAT.io) {
         var io = CHAT.io, v = chatVoluto();
         testa.appendChild(el('b', null, '📡 ' + (io.nome || 'LoRa ' + io.id) + ' · ' + (io.f ? esNomeFaz(io.f) : 'fazione?') + ' · batteria ' + (io.batt === 255 ? 'USB' : io.batt + '%')));
