@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.0';
+  var VERSIONE = '2.1';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -170,7 +170,6 @@
     voci.push(['profilo', 'Profilo', function () { vai('profilo'); }]);
     if (organizza()) voci.push(['organizza', 'Organizza', function () { vai('organizza'); }]);
     if (st.dev || (st.ruolo && st.ruolo !== 'truppa')) voci.push(['chat', 'Chat LoRa', function () { vai('chat'); }]);
-    if (!TOOL && (st.dev || (st.ruolo && st.ruolo !== 'truppa'))) voci.push(['diretta', 'Diretta HQ', function () { vai('diretta'); }]);
     if (!TOOL && P('workbench')) voci.push(['workbench', 'Workbench', function () { location.href = 'workbench/'; }]);
     if (st.dev || P('conflitti')) voci.push(['prova', 'Sala HQ', function () { vai('lab'); }]);
     voci.push(['esci', 'Esci', function () { S.logout(); }, 'menu-esci']);
@@ -612,6 +611,16 @@
     var scheda = el('div', 'tt-scheda'); scheda.hidden = true; box.appendChild(scheda);
 
     var v = null, mia = null, segui = false, sel = null, fonte = '', telefono = null, watch = null, campo = null;
+    // seconda fonte: la diretta dell'HQ (via internet). Gli organizzatori vedono tutto; i giocatori dalla diretta solo le bandiere
+    var st0 = S.stato(), orga = !!(st0.dev || (st0.ruolo && st0.ruolo !== 'truppa'));
+    var dir = null, dirScarto = 0, dirColpi = [];
+    var stopDirT = S.ascoltaDiretta(function (d) {
+      if (!d || Date.now() - d.t > 6 * 3600e3) { dir = null; agg(); return; }
+      dir = d; dirScarto = Date.now() - d.t;
+      dirColpi = (d.colpi || []).map(function (c) { return { lat: c.lat, lon: c.lon, t: c.t + dirScarto }; });
+      Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
+      agg();
+    });
     function centraMia() { if (v && mia && v.centraSu) v.centraSu(mia); }
     // posizione: GPS del LoRa collegato (se ha il fix, dato di meno di un minuto) altrimenti GPS del telefono
     function posizione() {
@@ -625,11 +634,17 @@
     function fazDi(id) { var l = CHAT.lora[id]; return l && l.f && l.f !== 'nessuna' ? l.f : ''; }
     function eta(t) { var s = Math.round((Date.now() - (t || 0)) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'; }
     function giudizio(r) { return r == null ? '' : r >= -90 ? 'OTTIMO' : r >= -105 ? 'BUONO' : r >= -115 ? 'MEDIO' : r >= -125 ? 'SCARSO' : 'PESSIMO'; }
+    // unisce LoRa e diretta HQ: per ogni unità vince il dato più recente
     function oggetti() {
-      var out = [];
-      Object.keys(BANCO.pat || {}).forEach(function (id) { var j = BANCO.pat[id]; if (j.fix && j.lat) out.push({ k: 'pat', id: id, lat: j.lat, lon: j.lon, t: j._t, j: j }); });
-      Object.keys(BANCO.band || {}).forEach(function (id) { var j = BANCO.band[id]; if (j.lat) out.push({ k: 'band', id: id, lat: j.lat, lon: j.lon, t: j._t, j: j }); });
-      return out;
+      var m = {};
+      function metti(k, id, j, t, da) { if (!j || !j.lat || (k === 'pat' && !j.fix)) return; var o = m[k + id]; if (o && o.t >= t) return; m[k + id] = { k: k, id: id, lat: j.lat, lon: j.lon, t: t, j: j, da: da }; }
+      Object.keys(BANCO.pat || {}).forEach(function (id) { metti('pat', id, BANCO.pat[id], BANCO.pat[id]._t, 'LoRa'); });
+      Object.keys(BANCO.band || {}).forEach(function (id) { metti('band', id, BANCO.band[id], BANCO.band[id]._t, 'LoRa'); });
+      if (dir) {
+        if (orga) Object.keys(dir.pat || {}).forEach(function (id) { var j = dir.pat[id]; metti('pat', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
+        Object.keys(dir.band || {}).forEach(function (id) { var j = dir.band[id], p = (dir.pos || {})[id]; if (!j.lat && p) j = Object.assign({}, j, { lat: p.lat, lon: p.lon }); metti('band', id, j, (j._t || dir.t) + dirScarto, 'HQ'); });
+      }
+      return Object.keys(m).map(function (k) { return m[k]; });
     }
     function segni() {
       var out = [], now = Date.now();
@@ -638,6 +653,7 @@
         if (o.k === 'pat') out.push({ tipo: 'unita', lat: o.lat, lon: o.lon, colore: COLORI[fazDi(o.id)] || '#4aa3df', nome: nomeDi(o.id), sotto: eta(o.t), vecchio: vecchio, scelto: sel && sel.id === o.id });
         else { var j = o.j; out.push({ tipo: 'area', lat: o.lat, lon: o.lon, r: 15, colore: COLORI[j.owner] || '#9a9a8c', sim: '⚑', nome: nomeDi(o.id), sotto: vecchio ? 'non si sente da ' + eta(o.t) : (j.pct && j.conq ? j.pct + '%' : ''), pct: j.conq ? j.pct : 0, contesa: j.contesa }); }
       });
+      dirColpi.filter(function (c) { return now - c.t < 120000; }).forEach(function (c) { out.push({ tipo: 'area', lat: c.lat, lon: c.lon, r: 15, colore: '#ff5a1f', sim: '✹', nome: 'colpo' }); });
       if (sel && sel.k === 'punto') out.push({ tipo: 'bersaglio', lat: sel.lat, lon: sel.lon, colore: '#f2a71b' });
       if (sel && mia) { var q = selPos(); if (q) out.push({ tipo: 'linea', a: mia, lat: q.lat, lon: q.lon, colore: '#f2a71b' }); }
       return out;
@@ -660,7 +676,7 @@
       else tit = '⚑ ' + nomeDi(sel.id) + ' · ' + (o.j.owner === 'blu' ? 'BLU' : o.j.owner === 'rossa' ? 'ROSSI' : 'NEUTRA');
       var h = el('h4', null, tit); if (sel.k === 'pat') h.style.color = COLORI[fazDi(sel.id)] || '#4aa3df'; scheda.appendChild(h);
       var cTxt = C.testo(q.lat, q.lon, fmt());
-      righe.push(cTxt + (o ? ' · sentito ' + eta(o.t) + ' fa' : ''));
+      righe.push(cTxt + (o ? ' · sentito ' + eta(o.t) + ' fa · via ' + o.da : ''));
       if (mia) { var rr = C.rotta(mia, q); righe.push('Da te: ' + C.metri(rr.dist) + ' · ' + Math.round(rr.az) + '° ' + rr.punto); }
       else righe.push('Da te: posizione tua non ancora disponibile');
       if (o && o.j.rssiLora != null) righe.push('Segnale ' + o.j.rssiLora + ' dBm · ' + giudizio(o.j.rssiLora) + (o.j.rip ? ' · via ripetitore' : '') + (o.j.batt != null && o.j.batt !== 255 ? ' · batteria ' + o.j.batt + '%' : ''));
@@ -676,7 +692,7 @@
       if (p) { mia = p; if (v) v.posizione(p.lat, p.lon, p.acc); }
       coo.textContent = mia ? C.testo(mia.lat, mia.lon, fmt()) : 'In attesa della posizione…';
       fmtB.textContent = FMT.filter(function (f) { return f[0] === fmt(); })[0][1];
-      sotto.textContent = (fonte ? 'GPS ' + fonte : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '');
+      sotto.textContent = (fonte ? 'GPS ' + fonte : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '') + (dir ? ' · HQ ' + (Date.now() - dir.t - dirScarto > 30000 ? 'ferma' : 'in diretta') : '');
       var io = CHAT.io;
       lora.textContent = BANCO.via ? '📡 ' + (BANCO.avvio === 'HQ' ? 'HQ' : io && io.nome ? io.nome : 'LoRa') : '📡 —';
       lora.classList.toggle('on', !!BANCO.via);
@@ -695,7 +711,7 @@
     }
     var tk = setInterval(agg, 2000);
     var prima = chiusura; chiusura = function () {
-      clearInterval(tk); window.removeEventListener('resize', alto); if (watch != null) navigator.geolocation.clearWatch(watch);
+      clearInterval(tk); window.removeEventListener('resize', alto); if (watch != null) navigator.geolocation.clearWatch(watch); try { stopDirT && stopDirT(); } catch (e) {}
       if (v) v.chiudi(); document.body.classList.remove('tattica-on'); TT = null; if (prima) prima();
     };
     TT = { agg: function () { var e2 = eventoTattico(); if ((e2 && e2.campo) !== (ev && ev.campo)) mostra(); else agg(); } };   // inizia o finisce un evento: cambia cartina
@@ -3363,7 +3379,7 @@
       pubTk = setInterval(function () {
         if (!b.via) return;
         var pulisci = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k2) { var x = Object.assign({}, o[k2]); delete x.tag; r[k2] = x; }); return r; };
-        S.scriviDiretta({ t: Date.now(), campo: cid, band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
+        S.scriviDiretta({ t: Date.now(), campo: cid, pos: Object.keys(b.band).reduce(function (a2, k2) { var q = posDi(k2); if (q) a2[k2] = { lat: q.lat, lon: q.lon }; return a2; }, {}), band: pulisci(b.band), pat: b.pat || {}, basi: pulisci(b.basi), oggetti: b.oggetti || {},
           colpi: colpi.filter(function (c) { return Date.now() - c.t < 120000; }), storia: (b.storia || []).slice(-40), partita: b.partita || 0, vittoria: b.vittoria || null, missione: b.missione || null,
           hq: b.hq ? { lat: b.hq.lat || null, lon: b.hq.lon || null, batt: b.hq.batt } : null,
           lora: Object.keys(CHAT.lora || {}).reduce(function (a2, k2) { a2[k2] = { nome: CHAT.lora[k2].nome, f: CHAT.lora[k2].f }; return a2; }, {}) }).then(function () { pubOk = Date.now(); pubErr = ''; }, function (e) { pubErr = (e && (e.code || e.message)) || 'errore'; });
@@ -3373,7 +3389,7 @@
       stopDir = S.ascoltaDiretta(function (d) {
         if (!d) { dirInfo.textContent = 'Nessuna diretta: sul PC dell\'HQ premi «🌐 Pubblica in diretta».'; return; }
         DIR.band = d.band || {}; DIR.pat = d.pat || {}; DIR.basi = d.basi || {}; DIR.oggetti = d.oggetti || {}; DIR.storia = d.storia || [];
-        var scarto = Date.now() - d.t; colpi = (d.colpi || []).map(function (c) { return { lat: c.lat, lon: c.lon, t: c.t + scarto }; });   // orologio di chi guarda ≠ orologio del PC dell'HQ: conta l'età, non l'ora DIR.partita = d.partita; DIR.vittoria = d.vittoria; DIR.missione = d.missione; DIR.hq = d.hq;
+        var scarto = Date.now() - d.t; colpi = (d.colpi || []).map(function (c) { return { lat: c.lat, lon: c.lon, t: c.t + scarto }; }); DIR.partita = d.partita; DIR.vittoria = d.vittoria;   // colpi: conta l'età, non l'ora (orologi diversi) DIR.missione = d.missione; DIR.hq = d.hq;
         Object.keys(d.lora || {}).forEach(function (k2) { CHAT.lora[k2] = Object.assign(CHAT.lora[k2] || {}, d.lora[k2]); });
         Object.keys(DIR.basi).forEach(function (k2) { DIR.basi[k2].ogg = DIR.basi[k2].ogg || []; });
         dirInfo.textContent = '📡 Diretta dal PC dell\'HQ · aggiornata ' + new Date(d.t).toLocaleTimeString('it-IT') + (Date.now() - d.t > 30000 ? ' (VECCHIA: il PC non pubblica più)' : '') + (d.vittoria ? ' · VITTORIA ' + (d.vittoria === 'blu' ? 'BLU' : 'ROSSI') : '');
