@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '1.25';
+  var VERSIONE = '1.26';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -4064,8 +4064,9 @@
       ['team', '⚑', 'Team', P('team')],
       ['giocatori', '☺', 'Giocatori', P('giocatori')],
       ['cartine', '⌖', 'Cartine', P('mappe') || P('conflitti')],
-      ['pcs', '★', 'Scenari PCS', dev],
-      ['dmz', '⇪', 'DMZ', dev],
+      // DMZ e Scenari PCS: accantonati per ora (il codice resta, il menu no)
+      ['pcs', '★', 'Scenari PCS', false],
+      ['dmz', '⇪', 'DMZ', false],
       ['ruoli', '⚙', 'Ruoli e permessi', dev]
     ].filter(function (x) { return x[3]; });
     if (!sez) {
