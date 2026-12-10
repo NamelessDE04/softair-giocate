@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.7';
+  var VERSIONE = '2.8';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1780,7 +1780,9 @@
     var me = S.stato().me || {}, t = teamDi(me.team), sq = t && (t.squadre || []).filter(function (q) { return q.id === me.squadra; })[0];
     return ((t ? t.nome.replace(/^ASD\s+/i, '').split(/\s+/)[0] : '') + (sq ? '·' + sq.nome : me.callsign ? '·' + me.callsign : '')).toUpperCase().slice(0, 28) || 'TEAM LEADER';
   }
-  function chatVoluto() { var c = chatConf(); return { f: c.f || '', nome: (c.nome || chatNomeDefault()).slice(0, 28) }; }
+  // LoRa col firmware unico: fazione e nome stanno nel LoRa (si impostano con Workbench), il telefono li legge e basta
+  function loraUnico() { return /^2\./.test(String(BANCO.versione || '')); }
+  function chatVoluto() { if (loraUnico() && CHAT.io) return { f: CHAT.io.f || '', nome: (CHAT.io.nome || '').slice(0, 28) }; var c = chatConf(); return { f: c.f || '', nome: (c.nome || chatNomeDefault()).slice(0, 28) }; }
   // a che evento appartiene un messaggio (per lo storico): esercitazione in corso o allenamento di oggi
   function chatEvento() {
     var now = Date.now(), e = esercizioInCorso(); if (e) return e.id;
@@ -1835,11 +1837,12 @@
   function tagPerLora(nome) { var q = squadraDaNome(nome); return q ? tagDiSquadra(q.t.id, q.sq.id).then(function (r) { return r && r.tag; }) : tagSquadraMia(); }
   // il LoRa collegato dice chi è: se non è come lo vuole il telefono, glielo diciamo
   function chatIo(j) {
+    if ('gpsDati' in j && !/^2\./.test(String(BANCO.versione || ''))) BANCO.versione = '2';   // solo il firmware unico manda gpsDati: niente "chi" che sovrascrive Workbench
     var nuovo = !CHAT.io || CHAT.io.id !== j.pat;
     CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat };
     if (nuovo) tagPerLora(j.nome).then(function (t) { if (t && CHAT.io && t !== CHAT.io.sq) bancoInvia('squadra ' + t); });
     var v = chatVoluto(), cc = chatConf();
-    if (v.f && (cc.nome || !j.nome) && (CHAT.io.nome !== v.nome || CHAT.io.f !== v.f) && Date.now() - CHAT.chiT > 5000) { CHAT.chiT = Date.now(); bancoInvia('chi ' + v.f + ' ' + v.nome); }
+    if (!loraUnico() && v.f && (cc.nome || !j.nome) && (CHAT.io.nome !== v.nome || CHAT.io.f !== v.f) && Date.now() - CHAT.chiT > 5000) { CHAT.chiT = Date.now(); bancoInvia('chi ' + v.f + ' ' + v.nome); }
     var conn = BANCO.via === 'BT' ? BANCO.dev : BANCO.porta; if (conn && CHAT.storiaPer !== conn) { CHAT.storiaPer = conn; bancoInvia('storia'); }
   }
   // finito l'evento, i messaggi passano nello storico (così nessuno legge la fazione avversaria durante il gioco)
@@ -1885,12 +1888,16 @@
       testa.innerHTML = '';
       if (!b.via) {
         testa.appendChild(el('b', null, 'Collega il tuo LoRa'));
-        testa.appendChild(el('p', 'hint', 'Accendi il T-Beam da team leader e collegalo: dal telefono col Bluetooth (si chiama AC-LORA-…), dal PC col cavo. La regia si collega all\'HQ allo stesso modo.'));
+        testa.appendChild(el('p', 'hint', 'Accendi il T-Beam da team leader e collegalo: dal telefono col Bluetooth (si chiama WB-… col firmware nuovo, AC-LORA-… col vecchio), dal PC col cavo. La regia si collega all\'HQ allo stesso modo.'));
         var r = el('div', 'riga2'); r.appendChild(bottone('Bluetooth', 'accent', bancoBle)); r.appendChild(bottone('USB (cavo)', '', bancoUsb)); testa.appendChild(r);
         testa.appendChild(el('small', 'hint', 'Su iPhone il Bluetooth dalle pagine web funziona solo col browser Bluefy.'));
       } else if (hq()) {
         testa.appendChild(el('b', null, '📡 Collegato all\'HQ (regia)'));
         testa.appendChild(el('small', 'hint', 'La regia legge il canale globale e i messaggi diretti all\'HQ.'));
+      } else if (CHAT.io && loraUnico()) {
+        var io0 = CHAT.io;
+        testa.appendChild(el('b', null, '📡 ' + (io0.nome || 'LoRa ' + io0.id) + ' · ' + (io0.f ? esNomeFaz(io0.f) : 'nessuna fazione') + ' · batteria ' + (io0.batt === 255 ? 'USB' : io0.batt + '%')));
+        testa.appendChild(el('small', 'hint', 'Fazione e nome sono quelli salvati nel LoRa: si cambiano con Workbench.'));
       } else if (CHAT.io) {
         var io = CHAT.io, v = chatVoluto();
         testa.appendChild(el('b', null, '📡 ' + (io.nome || 'LoRa ' + io.id) + ' · ' + (io.f ? esNomeFaz(io.f) : 'fazione?') + ' · batteria ' + (io.batt === 255 ? 'USB' : io.batt + '%')));
