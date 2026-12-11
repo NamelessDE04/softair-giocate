@@ -339,8 +339,48 @@
   api.eliminaBeacon = function (mac) { return db.collection('beacon').doc(mac).delete(); };
   api.ascoltaCampi = function (cb) { return db.collection('campi').onSnapshot(function (qs) { cb(lista(qs).map(normalizza)); }, function () { cb([]); }); };
   api.campoInCache = function (id) { return cacheCampi[id] || null; };
-  // campo completo, con l'immagine ricomposta
+  // ---- cartine salvate sul telefono (IndexedDB "ac-cartine"): usabili senza internet
+  var OFF = 'cartine-offline';
+  function offLista() { try { return JSON.parse(localStorage.getItem(OFF) || '[]'); } catch (e) { return []; } }
+  function offScriviLista(l) { try { localStorage.setItem(OFF, JSON.stringify(l)); } catch (e) {} }
+  function idb() {
+    return new Promise(function (ok, ko) {
+      if (!window.indexedDB) return ko(new Error('niente IndexedDB'));
+      var r = indexedDB.open('ac-cartine', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('campi'); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ko(r.error); };
+    });
+  }
+  function idbFai(modo, fn) { return idb().then(function (d) { return new Promise(function (ok, ko) { var t = d.transaction('campi', modo), st = t.objectStore('campi'), r = fn(st); t.oncomplete = function () { ok(r && r.result); }; t.onerror = function () { ko(t.error); }; }); }); }
+  function offLeggi(id) { return idbFai('readonly', function (st) { return st.get(id); }); }
+  function offScrivi(c) { return idbFai('readwrite', function (st) { return st.put(c, c.id); }); }
+  api.offline = function () { return offLista(); };   // [{ id, nome, imgVer, quando }]
+  api.offlineHa = function (id) { return offLista().some(function (x) { return x.id === id; }); };
+  // salva sul telefono (scarica se serve); da quel momento si aggiorna da sola quando cambia
+  api.salvaOffline = function (id) {
+    var l = offLista().filter(function (x) { return x.id !== id; }); l.push({ id: id, quando: Date.now() }); offScriviLista(l);
+    return api.caricaCampo(id).then(function (c) { return c; });
+  };
+  api.togliOffline = function (id) {
+    offScriviLista(offLista().filter(function (x) { return x.id !== id; }));
+    return idbFai('readwrite', function (st) { return st.delete(id); }).catch(function () {});
+  };
+  function salvaSeOffline(c) {
+    if (!c || !c.img || !api.offlineHa(c.id)) return;
+    offScrivi(c).then(function () { offScriviLista(offLista().map(function (x) { return x.id === c.id ? Object.assign(x, { nome: c.nome, imgVer: c.imgVer, salvata: Date.now() }) : x; })); }).catch(function () {});
+  }
+  // campo completo, con l'immagine ricomposta (senza internet: la copia salvata sul telefono)
   api.caricaCampo = function (id) {
+    var copia = function (e) {
+      return offLeggi(id).then(function (c) { if (c && c.img) { c = normalizza(c); cacheCampi[id] = c; return c; } throw e || new Error('Cartina non salvata sul telefono'); }, function () { throw e || new Error('Cartina non salvata sul telefono'); });
+    };
+    if (navigator.onLine === false && api.offlineHa(id)) return copia();
+    return caricaDaRete(id).then(function (c) {
+      if (!c.img && (c.parti || 0) > 0) return copia(new Error('Immagine della cartina non disponibile'));
+      salvaSeOffline(c); return c;
+    }, function (e) { return copia(e); });
+  };
+  function caricaDaRete(id) {
     return db.collection('campi').doc(id).get().then(function (s) {
       if (!s.exists) throw new Error('Cartina non trovata');
       var c = normalizza(Object.assign({ id: id }, s.data())), vecchio = cacheCampi[id];
@@ -352,7 +392,7 @@
         cacheCampi[id] = c; return c;
       });
     });
-  };
+  }
   api.nuovoCampoId = function () { return db.collection('campi').doc().id; };
   // img: dataURL nuovo (o null se l'immagine non è cambiata)
   api.salvaCampo = function (campo, img) {

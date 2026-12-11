@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.10';
+  var VERSIONE = '2.11';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -593,6 +593,7 @@
   }
   function tattica() {
     var L = ttLS(), ev = eventoTattico(), cid = ev ? ev.campo : L.campo;
+    if (ev && ev.campo && !S.offlineHa(ev.campo)) S.salvaOffline(ev.campo).catch(function () {});   // la cartina dell'evento va sul telefono da sola
     if (cid && !ev && D.campi.length && !D.campi.some(function (x) { return x.id === cid && x.geo; })) cid = null;
     document.body.classList.add('tattica-on');
     var box = el('div', 'tt'); app.appendChild(box);
@@ -719,7 +720,8 @@
       if (p) { mia = p; if (v) v.posizione(p.lat, p.lon, p.acc); } else mia = null;
       coo.textContent = mia ? C.testo(mia.lat, mia.lon, fmt()) : 'In attesa della posizione…';
       fmtB.textContent = FMT.filter(function (f) { return f[0] === fmt(); })[0][1];
-      sotto.textContent = (fonte ? 'GPS ' + fonte : telefono && telefono.acc > 300 ? 'nessun GPS (questo dispositivo dà solo una posizione approssimativa)' : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '') + (dir ? ' · HQ ' + (Date.now() - dir.t - dirScarto > 30000 ? 'ferma' : 'in diretta') : '');
+      var offl = navigator.onLine === false;
+      sotto.textContent = (offl ? 'OFFLINE · ' : '') + (fonte ? 'GPS ' + fonte : telefono && telefono.acc > 300 ? 'nessun GPS (questo dispositivo dà solo una posizione approssimativa)' : 'nessun GPS') + (ev ? ' · ' + ev.nome : campo ? ' · ' + (campo.nome || 'cartina') : '') + (dir ? ' · HQ ' + (Date.now() - dir.t - dirScarto > 30000 ? 'ferma' : 'in diretta') : '');
       var io = CHAT.io;
       lora.textContent = BANCO.via ? '📡 ' + (BANCO.avvio === 'HQ' ? 'HQ' : io && io.nome ? io.nome : 'LoRa') : '📡 —';
       lora.classList.toggle('on', !!BANCO.via);
@@ -735,7 +737,17 @@
       apriFoglio(function (f) {
         f.appendChild(el('h3', null, 'Cartina'));
         if (!lista.length) { f.appendChild(el('p', 'hint', 'Nessuna cartina con le coordinate.')); return; }
-        lista.forEach(function (cm) { f.appendChild(bottone((cm.id === cid ? '● ' : '') + cm.nome, cm.id === cid ? 'accent' : '', function () { L.campo = cm.id; ttSalva(L); chiudiFoglio(); mostra(); })); });
+        f.appendChild(el('p', 'hint', '✓ = salvata sul telefono: si apre anche senza internet (e si aggiorna da sola quando cambia).'));
+        lista.forEach(function (cm) {
+          var off = S.offlineHa(cm.id), riga = el('div', 'riga2');
+          riga.appendChild(bottone((cm.id === cid ? '● ' : '') + cm.nome + (off ? ' ✓' : ''), cm.id === cid ? 'accent' : '', function () { L.campo = cm.id; ttSalva(L); chiudiFoglio(); mostra(); }));
+          riga.appendChild(bottone(off ? 'Togli dal telefono' : '⤓ Salva sul telefono', 'piccolo', function () {
+            if (off) { S.togliOffline(cm.id).then(function () { toast('Tolta dal telefono'); chiudiFoglio(); scegliCartina(); }); return; }
+            toast('Scarico ' + cm.nome + '…');
+            S.salvaOffline(cm.id).then(function () { toast('✓ ' + cm.nome + ' salvata sul telefono'); chiudiFoglio(); scegliCartina(); }, function (e) { toast('Non riuscito: ' + (e.message || e)); });
+          }));
+          f.appendChild(riga);
+        });
       });
     }
     var tk = setInterval(agg, 2000);
