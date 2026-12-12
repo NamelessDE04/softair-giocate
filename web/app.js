@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSIONE = '2.11';
+  var VERSIONE = '2.12';
   var S = window.S40, F = window.S40F;
   var TOOL = !!window.AC_TOOL;
   // errori JavaScript: li teniamo per il pannello di debug (Beacon prog)
@@ -1852,7 +1852,7 @@
   function chatIo(j) {
     if (j.fw) BANCO.versione = j.fw; else if ('gpsDati' in j && !/^2\./.test(String(BANCO.versione || ''))) BANCO.versione = '2';   // solo il firmware unico manda gpsDati: niente "chi" che sovrascrive Workbench
     var nuovo = !CHAT.io || CHAT.io.id !== j.pat;
-    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat, rx: j.rx, sentiti: j.sentiti || null };
+    CHAT.io = { id: j.pat, nome: j.nome, f: j.f === 'nessuna' ? '' : j.f, batt: j.batt, fix: j.fix, _t: j._t, sq: j.sq || '', op: j.op, lat: j.lat, lon: j.lon, sat: j.sat, vis: j.vis, snr: j.snr, rx: j.rx, sentiti: j.sentiti || null };
     if (nuovo) tagPerLora(j.nome).then(function (t) { if (t && CHAT.io && t !== CHAT.io.sq) bancoInvia('squadra ' + t); });
     var v = chatVoluto(), cc = chatConf();
     if (!loraUnico() && v.f && (cc.nome || !j.nome) && (CHAT.io.nome !== v.nome || CHAT.io.f !== v.f) && Date.now() - CHAT.chiT > 5000) { CHAT.chiT = Date.now(); bancoInvia('chi ' + v.f + ' ' + v.nome); }
@@ -1911,7 +1911,7 @@
         var io0 = CHAT.io;
         testa.appendChild(el('b', null, '📡 ' + (io0.nome || 'LoRa ' + io0.id) + ' · ' + (io0.f ? esNomeFaz(io0.f) : 'nessuna fazione') + ' · batteria ' + (io0.batt === 255 ? 'USB' : io0.batt + '%')));
         testa.appendChild(el('small', 'hint', 'Fazione e nome sono quelli salvati nel LoRa: si cambiano con Workbench.'));
-        var gps0 = io0.fix ? 'GPS ok' : 'GPS senza fix: gli altri non ti vedono sulla mappa';
+        var gps0 = io0.fix ? 'GPS ok' : 'GPS senza fix: gli altri non ti vedono sulla mappa' + (io0.vis != null ? ' (in vista ' + io0.vis + (io0.vis ? ', segnale ' + io0.snr + ' dB' : '') + ')' : '');
         var sv0 = (io0.sentiti || []).map(function (x) { var l = CHAT.lora[x.id]; return (l && l.nome ? l.nome : x.id) + ' ' + x.rssi + ' dBm, ' + (x.s < 90 ? x.s + ' s' : Math.round(x.s / 60) + ' min') + ' fa' + (x.fix ? '' : ' (senza GPS)'); });
         testa.appendChild(el('p', 'hint', '🛰 ' + gps0 + ' · 📶 ' + (io0.sentiti ? (sv0.length ? 'Il tuo LoRa sente: ' + sv0.join(' · ') : 'Il tuo LoRa non sente nessuno (portata?)') : '')));
       } else if (CHAT.io) {
@@ -1966,7 +1966,7 @@
     }
     var firma = '';
     function tutto() {
-      var f = JSON.stringify([b.via, b.avvio, loraUnico(), CHAT.io && [CHAT.io.nome, CHAT.io.f, CHAT.io.batt, CHAT.io.fix, JSON.stringify(CHAT.io.sentiti || '')], CHAT.msg.length, CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato, Object.keys(CHAT.lora).length, Math.floor(Date.now() / 30000)]);
+      var f = JSON.stringify([b.via, b.avvio, loraUnico(), CHAT.io && [CHAT.io.nome, CHAT.io.f, CHAT.io.batt, CHAT.io.fix, CHAT.io.vis, CHAT.io.snr, JSON.stringify(CHAT.io.sentiti || '')], CHAT.msg.length, CHAT.msg.length && CHAT.msg[CHAT.msg.length - 1].stato, Object.keys(CHAT.lora).length, Math.floor(Date.now() / 30000)]);
       if (f === firma) return; firma = f;
       if (!(testa.contains(document.activeElement) && document.activeElement.matches('input,select,textarea'))) testata2();
       schede2(); lista2(); ta.oninput();

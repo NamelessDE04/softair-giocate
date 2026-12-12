@@ -1,5 +1,5 @@
 /* Workbench: funziona anche senza internet (dopo il primo accesso). */
-var CACHE = 'workbench-v3';
+var CACHE = 'workbench-v4';
 var FILES = ['./', 'index.html', 'wb.css', 'wb.js', '../config.js', 'manifest.webmanifest', 'img/logo.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {

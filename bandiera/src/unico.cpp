@@ -34,7 +34,7 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include "config.h"
 
-#define VERSIONE "2.3.2"
+#define VERSIONE "2.3.3"
 
 // ---- pin del T-Beam
 #define LORA_SCK   5
@@ -711,6 +711,22 @@ void comandoGenerale(String c) {
     return;
   }
   if (k == "riavvia") { esci("{\"wb\":\"riavvio\"}"); delay(300); ESP.restart(); }
+  if (k == "gpsreset") {
+    // u-blox: impostazioni di fabbrica (CFG-CFG: cancella e ricarica tutto) + partenza a freddo (CFG-RST, cancella effemeridi/almanacco)
+    if (ruolo != R_PATTUGLIA && ruolo != R_BANDIERA) { esci("{\"wb\":\"errore\",\"testo\":\"solo pattuglia e bandiera hanno il GPS acceso\"}"); return; }
+    auto ubx = [](uint8_t cl, uint8_t id, const uint8_t *pl, uint16_t n) {
+      uint8_t a = 0, b = 0; uint8_t h[4] = { cl, id, (uint8_t)(n & 0xFF), (uint8_t)(n >> 8) };
+      for (int i = 0; i < 4; i++) { a += h[i]; b += a; }
+      for (int i = 0; i < n; i++) { a += pl[i]; b += a; }
+      Serial1.write(0xB5); Serial1.write(0x62); Serial1.write(h, 4); Serial1.write(pl, n); Serial1.write(a); Serial1.write(b); Serial1.flush();
+    };
+    const uint8_t cfg[13] = { 0x1F, 0x1F, 0, 0,  0, 0, 0, 0,  0x1F, 0x1F, 0, 0,  0x17 };
+    const uint8_t rst[4] = { 0xFF, 0xFF, 0x02, 0 };
+    ubx(0x06, 0x09, cfg, 13); delay(300);
+    ubx(0x06, 0x04, rst, 4);
+    esci("{\"wb\":\"ok\",\"k\":\"gpsreset\",\"testo\":\"GPS riportato ai valori di fabbrica e ripartito a freddo: lascialo all'aperto 5-15 minuti\"}");
+    return;
+  }
   if (comandoRuolo(c)) return;
   esci("{\"wb\":\"errore\",\"testo\":\"comando sconosciuto: " + pulito(c.substring(0, 40)) + "\"}");
 }
@@ -1239,6 +1255,18 @@ bool comando(const String &c) {
 // ================================================================ PATTUGLIA (LoRa del caposquadra)
 namespace Pat {
 TinyGPSPlus gps;
+// diagnosi GPS: satelliti in vista (GSV) e segnale migliore, per distinguere "antenna/modulo muti" da "segnale debole"
+TinyGPSCustom gpVis(gps, "GPGSV", 3), glVis(gps, "GLGSV", 3), gnVis(gps, "GNGSV", 3);
+TinyGPSCustom sP1(gps, "GPGSV", 7), sP2(gps, "GPGSV", 11), sP3(gps, "GPGSV", 15), sP4(gps, "GPGSV", 19);
+TinyGPSCustom sL1(gps, "GLGSV", 7), sL2(gps, "GLGSV", 11), sL3(gps, "GLGSV", 15), sL4(gps, "GLGSV", 19);
+TinyGPSCustom *snrCampi[8] = { &sP1, &sP2, &sP3, &sP4, &sL1, &sL2, &sL3, &sL4 };
+int visti = 0, snrMax = 0, snrCorr = 0; uint32_t snrFinestra = 0;
+void aggiornaGsv() {
+  int v = atoi(gpVis.value()) + atoi(glVis.value()) + atoi(gnVis.value());
+  if (gpVis.isUpdated() || glVis.isUpdated() || gnVis.isUpdated()) visti = v;
+  for (int i = 0; i < 8; i++) if (snrCampi[i]->isUpdated()) snrCorr = max(snrCorr, atoi(snrCampi[i]->value()));
+  if (millis() - snrFinestra > 5000) { snrMax = snrCorr; snrCorr = 0; snrFinestra = millis(); }
+}
 uint8_t seq = 0, faz = 0;
 uint32_t ultimo = 0, inviataAlle = 0, ogniMs = PATTUGLIA_MS, schermoMs = 30000;
 int ultimoEsito = 1;
@@ -1305,7 +1333,8 @@ void schermo() {
   } else if (gps.charsProcessed() < 10 && millis() > 8000) {
     testoAdatto("GPS MUTO", 20, 16); centra("nessun dato dal modulo", 36, 1);
   } else {
-    testoAdatto("NO GPS", 20, 16); centra("cerco: " + String(gps.satellites.value()) + " satelliti", 36, 1);
+    testoAdatto("NO GPS", 20, 16);
+    centra("in vista " + String(visti) + "  segnale " + (visti ? String(snrMax) + " dB" : String("-")), 36, 1);
   }
   if (!gpsOk()) { /* la riga dei satelliti sta già sopra */ }
   String inv = statoLoRa ? "LORA ERR " + String(statoLoRa) : !inviataAlle ? String("non ancora inviata") : "inviata " + String((ora - inviataAlle) / 1000) + " s fa" + (ultimoEsito ? " ERR" : "");
@@ -1337,6 +1366,7 @@ void setup() {
 }
 void loop() {
   while (Serial1.available()) gps.encode(Serial1.read());
+  aggiornaGsv();
   bool ok = gpsOk();
   // con il GPS ogni "posogni" secondi (+ un po' a caso); senza GPS un segnale di vita ogni 60 s
   static uint32_t attesa = PATTUGLIA_MS;
@@ -1399,7 +1429,7 @@ String statoJson() {
   }
   sv += "]";
   return "{\"pat\":\"" + idTesto(mioId) + "\",\"fw\":\"" VERSIONE "\",\"rx\":" + String(nRx) + ",\"sentiti\":" + sv + ",\"nome\":\"" + pulito(firma()) + "\",\"f\":\"" + nomeFaz(faz) + "\",\"batt\":" + String(batteria()) + ",\"fix\":" + (gpsOk() ? "true" : "false") +
-         ",\"sat\":" + String(gps.satellites.value()) + ",\"gpsDati\":" + String(gps.charsProcessed()) + (gpsOk() ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) + ",\"hdop\":" + String(gps.hdop.hdop(), 1) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
+         ",\"sat\":" + String(gps.satellites.value()) + ",\"vis\":" + String(visti) + ",\"snr\":" + String(snrMax) + ",\"gpsDati\":" + String(gps.charsProcessed()) + (gpsOk() ? ",\"lat\":" + String(gps.location.lat(), 6) + ",\"lon\":" + String(gps.location.lng(), 6) + ",\"hdop\":" + String(gps.hdop.hdop(), 1) : String("")) + ",\"lora\":" + String(statoLoRa) + ",\"sq\":\"" + pulito(impStr("squadra")) + "\"}";
 }
 bool comando(const String &c) {
   String low = c; low.toLowerCase();

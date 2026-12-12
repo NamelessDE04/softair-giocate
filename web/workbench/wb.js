@@ -4,7 +4,7 @@
    Registro dei dispositivi e log stanno nel database (wbDispositivi, wbLog): uguali su PC e telefono. */
 (function () {
   'use strict';
-  var VERSIONE = '1.0.2';
+  var VERSIONE = '1.0.3';
   var NUS = { s: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', rx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', tx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e' };
   var RUOLI = { nessuno: 'Non configurato', bandiera: 'Bandiera', hq: 'HQ', pattuglia: 'Pattuglia', ripetitore: 'Ripetitore', prog: 'Programmatore beacon' };
   var W = {
@@ -424,7 +424,7 @@
     pulsantiCollega(p);
     var con = el('div', 'console'); con.id = 'console'; con.style.marginTop = '10px'; p.appendChild(con);
     W.righe.forEach(function (r) { aggiungiRiga(con, r); }); con.scrollTop = con.scrollHeight;
-    var f = el('form', 'cmd'), i = el('input'); i.placeholder = 'comando (info, schema, stato, set nome NORD…)'; i.spellcheck = false;
+    var f = el('form', 'cmd'), i = el('input'); i.placeholder = 'comando (info, stato, set nome NORD, gpsreset…)'; i.spellcheck = false;
     f.appendChild(i); var b = bottone('Invia', 'ambra'); b.type = 'submit'; f.appendChild(b);
     f.onsubmit = function (e) { e.preventDefault(); var v = i.value.trim(); if (!v) return; invia(v).catch(function () {}); i.value = ''; };
     p.appendChild(f);
